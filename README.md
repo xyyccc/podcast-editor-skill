@@ -41,7 +41,7 @@
 ### 作为 skill 安装
 
 ```bash
-git clone https://github.com/noonsleeping/podcast-editor-skill.git
+git clone https://github.com/linkc-skills/podcast-editor-skill.git
 # Claude Code 用户：
 cp -R podcast-editor-skill/podcast-editor ~/.claude/skills/
 # 其他兼容 SKILL.md 的 agent 按其 skills 目录放置即可
