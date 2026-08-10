@@ -1,0 +1,1296 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>新思播客 · 录制分析</title>
+<style>
+/* 字号体系（中文规范）：正文14 · 辅助13 · 说明12（最小） · 标题16 · 数字20
+   间距：8px 栅格 · 中文行高 1.6–1.8 · 不加字距 */
+*{box-sizing:border-box;margin:0;padding:0}
+:root{
+  --bg:#0e1116; --panel:#161b22; --panel2:#1c2230; --panel3:#131923; --line:#2a3240;
+  --tx:#e6edf3; --tx2:#9aa7b8; --tx3:#78849a;
+  --acc:#4f9dff; --ok:#3fb950; --warn:#d29922; --bad:#f85149;
+  --host:#a371f7; --guest:#3fb950; --free:#e3b341;
+  --elev-1:0 12px 28px rgba(0,0,0,.22); --elev-2:0 18px 44px rgba(0,0,0,.3); --elev-3:0 26px 60px rgba(0,0,0,.38);
+  --glow-acc:0 0 0 1px color-mix(in srgb,var(--acc) 26%,transparent), 0 0 28px color-mix(in srgb,var(--acc) 16%,transparent);
+  --glow-free:0 0 0 1px color-mix(in srgb,var(--free) 34%,transparent), 0 0 32px color-mix(in srgb,var(--free) 18%,transparent);
+  --dur-fast:.16s; --dur-base:.24s; --dur-slow:.38s;
+  --ease:cubic-bezier(.22,.8,.22,1);
+}
+@media (prefers-color-scheme:light){:root{
+  --bg:#f4f7fb; --panel:#ffffff; --panel2:#f4f7fb; --panel3:#edf2f8; --line:#d6deea;
+  --tx:#17212b; --tx2:#556170; --tx3:#788494; --acc:#0969da;
+  --host:#7a49d1; --guest:#18794e; --free:#9a6700;
+  --elev-1:0 10px 24px rgba(25,39,68,.08); --elev-2:0 18px 36px rgba(25,39,68,.12); --elev-3:0 28px 56px rgba(25,39,68,.16);
+  --glow-acc:0 0 0 1px color-mix(in srgb,var(--acc) 20%,transparent), 0 0 24px color-mix(in srgb,var(--acc) 12%,transparent);
+  --glow-free:0 0 0 1px color-mix(in srgb,var(--free) 25%,transparent), 0 0 26px color-mix(in srgb,var(--free) 12%,transparent);
+}}
+body{font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+  background:
+    radial-gradient(circle at 12% 10%, color-mix(in srgb,var(--acc) 12%,transparent), transparent 28%),
+    radial-gradient(circle at 88% 14%, color-mix(in srgb,var(--free) 10%,transparent), transparent 26%),
+    var(--bg);
+  color:var(--tx);height:100vh;display:flex;flex-direction:column;overflow:hidden;position:relative;isolation:isolate}
+body::before,body::after{content:"";position:fixed;inset:auto;pointer-events:none;z-index:-1;opacity:.85}
+body::before{width:40vw;height:40vw;left:-10vw;top:-12vw;background:radial-gradient(circle,color-mix(in srgb,var(--acc) 10%,transparent),transparent 65%)}
+body::after{width:34vw;height:34vw;right:-8vw;top:6vh;background:radial-gradient(circle,color-mix(in srgb,var(--free) 8%,transparent),transparent 68%)}
+body[data-mode="free"]{background:
+    radial-gradient(circle at 12% 10%, color-mix(in srgb,var(--acc) 11%,transparent), transparent 28%),
+    radial-gradient(circle at 88% 14%, color-mix(in srgb,var(--free) 15%,transparent), transparent 30%),
+    var(--bg)}
+body.ready header{animation:stage-rise var(--dur-slow) var(--ease) both}
+body.ready main>.col:first-child{animation:stage-rise .48s var(--ease) both .06s}
+body.ready main>.col:last-child{animation:stage-rise .56s var(--ease) both .12s}
+body.ready #player{animation:stage-rise .58s var(--ease) both .18s}
+@keyframes stage-rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:translateY(0)}}
+@keyframes header-scan{0%,18%,100%{transform:translateX(-120%);opacity:0}22%,62%{transform:translateX(120%);opacity:.28}}
+@keyframes section-glow{0%,100%{box-shadow:inset 0 0 0 1px transparent,0 0 0 transparent}50%{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--free) 22%,transparent),0 0 24px color-mix(in srgb,var(--free) 12%,transparent)}}
+@keyframes title-sheen{0%,100%{background-position:-220px 0}35%,65%{background-position:220px 0}}
+@keyframes meter-bump{0%{transform:translateY(0) scale(1)}40%{transform:translateY(-1px) scale(1.012)}100%{transform:translateY(0) scale(1)}}
+@keyframes button-hit{0%{transform:translateY(0) scale(1)}35%{transform:translateY(-2px) scale(1.02)}100%{transform:translateY(0) scale(1)}}
+@keyframes receive-pulse{0%{box-shadow:inset 0 0 0 1px transparent,0 0 0 transparent}45%{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--free) 30%,transparent),0 0 38px color-mix(in srgb,var(--free) 16%,transparent)}100%{box-shadow:inset 0 0 0 1px transparent,0 0 0 transparent}}
+
+/* ── 顶栏 ── */
+header{background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 92%,transparent),var(--panel));border-bottom:1px solid var(--line);padding:12px 16px;flex:none;position:relative;overflow:hidden;box-shadow:var(--elev-1)}
+header::after{content:"";position:absolute;inset:auto -20% 0 auto;width:42%;height:1px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--acc) 50%,transparent),transparent);animation:header-scan 14s linear infinite}
+.row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:relative;z-index:1}
+h1{font-size:16px;font-weight:600}
+h1 small{color:var(--tx3);font-weight:400;font-size:13px;margin-left:8px}
+.presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:stretch;position:relative;z-index:1}
+.pbtn{background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 82%,transparent),var(--panel2));border:1px solid var(--line);color:var(--tx2);border-radius:12px;
+  padding:9px 12px;cursor:pointer;font-size:13px;line-height:1.55;font-family:inherit;transition:transform var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease),border-color var(--dur-fast) var(--ease),color var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease);
+  white-space:nowrap;text-align:left;position:relative;overflow:hidden;box-shadow:0 1px 0 color-mix(in srgb,#fff 7%,transparent) inset}
+.pbtn::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 15%,color-mix(in srgb,#fff 12%,transparent) 42%,transparent 64%);transform:translateX(-130%);transition:transform .7s var(--ease);pointer-events:none}
+.pbtn:hover{border-color:color-mix(in srgb,var(--acc) 55%,var(--line));color:var(--tx);transform:translateY(-1px);box-shadow:var(--elev-1)}
+.pbtn:hover::before{transform:translateX(118%)}
+.pbtn.switch-hit{animation:button-hit .48s var(--ease)}
+.pbtn.on{background:linear-gradient(180deg,color-mix(in srgb,var(--acc) 90%,#fff 4%),var(--acc));border-color:color-mix(in srgb,var(--acc) 82%,#fff 4%);color:#fff;font-weight:600;box-shadow:var(--glow-acc)}
+.pbtn b{font-weight:600}
+.pbtn .lk{opacity:.7;font-size:12px}
+.pbtn .sub{font-size:12px;opacity:.78;font-weight:400}
+/* 自由组合入口：强调样式 */
+.pbtn.freebtn{border:2px solid color-mix(in srgb,var(--free) 82%,var(--line));color:var(--free);background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 74%,transparent),transparent);font-weight:700;box-shadow:0 0 0 1px color-mix(in srgb,var(--free) 10%,transparent) inset}
+.pbtn.freebtn:hover{background:linear-gradient(180deg,color-mix(in srgb,var(--free) 10%,transparent),transparent);box-shadow:var(--glow-free);transform:translateY(-1px)}
+.pbtn.freebtn.on{background:linear-gradient(180deg,color-mix(in srgb,var(--free) 88%,#fff 10%),var(--free));border:2px solid var(--free);color:#1a1200;box-shadow:var(--glow-free)}
+.pdiv{width:1px;background:linear-gradient(180deg,transparent,var(--line),transparent);margin:4px 6px}
+.spacer{flex:1}
+#meterbox{padding:8px 12px;border:1px solid color-mix(in srgb,var(--line) 86%,transparent);border-radius:12px;background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 72%,transparent),transparent);box-shadow:var(--elev-1), inset 0 1px 0 color-mix(in srgb,#fff 8%,transparent);transition:border-color var(--dur-fast) var(--ease),box-shadow var(--dur-base) var(--ease),background var(--dur-base) var(--ease),transform var(--dur-fast) var(--ease)}
+#meterbox.bump{animation:meter-bump .5s var(--ease)}
+#meterbox[data-band="short"]{border-color:color-mix(in srgb,var(--warn) 38%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--warn) 14%,transparent),var(--elev-1)}
+#meterbox[data-band="good"]{border-color:color-mix(in srgb,var(--ok) 42%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--ok) 16%,transparent),0 0 26px color-mix(in srgb,var(--ok) 12%,transparent),var(--elev-1)}
+#meterbox[data-band="long"]{border-color:color-mix(in srgb,var(--bad) 38%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--bad) 14%,transparent),var(--elev-1)}
+.meter{font-variant-numeric:tabular-nums;font-size:14px;color:var(--tx2);white-space:nowrap}
+.meter b{font-size:20px;color:var(--tx);font-weight:600;letter-spacing:0;display:inline-block;min-width:56px}
+.meter .in{color:var(--ok)} .meter .out{color:var(--warn)}
+.bar{height:6px;background:color-mix(in srgb,var(--panel3) 92%,transparent);border-radius:999px;overflow:hidden;width:208px;margin-top:8px;position:relative;box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--line) 90%,transparent)}
+.bar i{display:block;height:100%;background:linear-gradient(90deg,color-mix(in srgb,var(--ok) 75%,#fff 5%),var(--ok));transition:width var(--dur-base) var(--ease),background var(--dur-fast) var(--ease);border-radius:999px;position:relative}
+.bar i::after{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,#fff 28%,transparent),transparent);transform:translateX(-120%)}
+body.ready .bar i::after{animation:header-scan 10s linear infinite 1.8s}
+.bar u{position:absolute;top:0;bottom:0;width:1px;background:color-mix(in srgb,var(--tx3) 72%,transparent)}
+.mini{background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 74%,transparent),transparent);border:1px solid var(--line);color:var(--tx2);border-radius:10px;
+  padding:6px 12px;cursor:pointer;font-size:13px;font-family:inherit;line-height:1.6;transition:transform var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease),border-color var(--dur-fast) var(--ease),color var(--dur-fast) var(--ease)}
+.mini:hover{border-color:var(--acc);color:var(--tx);transform:translateY(-1px);box-shadow:var(--elev-1)}
+.mini.em{border-color:color-mix(in srgb,var(--free) 80%,var(--line));color:var(--free);font-weight:600}
+.mini.em:hover{background:color-mix(in srgb,var(--free) 12%,transparent);box-shadow:var(--glow-free)}
+
+/* ── 布局 ── */
+main{flex:1;display:flex;overflow:hidden;gap:0}
+.col{display:flex;flex-direction:column;overflow:hidden;position:relative;background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 94%,transparent),var(--panel))}
+.col::before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:0;box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 7%,transparent)}
+#libCol{width:37%;min-width:320px;border-right:1px solid color-mix(in srgb,var(--line) 82%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 96%,transparent),var(--panel));transition:box-shadow var(--dur-base) var(--ease),border-color var(--dur-base) var(--ease)}
+#libCol.sending{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 18%,transparent),0 0 24px color-mix(in srgb,var(--acc) 10%,transparent)}
+#runCol{flex:1;background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 96%,transparent),var(--panel));transition:box-shadow var(--dur-base) var(--ease),background var(--dur-base) var(--ease),border-color var(--dur-base) var(--ease)}
+body[data-mode="free"] #runCol{box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--free) 18%,transparent), inset 0 1px 0 color-mix(in srgb,#fff 8%,transparent), 0 0 28px color-mix(in srgb,var(--free) 10%,transparent)}
+#runCol.sorting{animation:section-glow 1.1s ease-in-out infinite}
+#runCol.receiving{animation:receive-pulse .9s var(--ease)}
+.colhd{padding:12px 16px;border-bottom:1px solid color-mix(in srgb,var(--line) 90%,transparent);display:flex;align-items:center;
+  gap:8px;flex:none;background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 46%,transparent),transparent);flex-wrap:wrap;backdrop-filter:saturate(120%)}
+.colhd h2{font-size:14px;font-weight:600;color:var(--tx2)}
+.scroll{overflow-y:auto;padding:14px 16px 16px;flex:1;scrollbar-width:thin}
+input[type=search],select{background:linear-gradient(180deg,color-mix(in srgb,var(--panel3) 82%,transparent),var(--panel2));border:1px solid var(--line);color:var(--tx);
+  border-radius:10px;padding:6px 10px;font-size:13px;font-family:inherit;transition:border-color var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease)}
+input[type=search]:focus,select:focus{outline:none;border-color:var(--acc);box-shadow:var(--glow-acc)}
+input[type=search]{flex:1;min-width:120px}
+.lockbar{background:linear-gradient(90deg,color-mix(in srgb,var(--acc) 9%,var(--panel)),color-mix(in srgb,var(--panel) 95%,transparent));border-bottom:1px solid color-mix(in srgb,var(--line) 88%,transparent);
+  padding:9px 16px;font-size:13px;color:var(--tx2);display:flex;align-items:center;gap:12px;flex:none;flex-wrap:wrap;position:relative;overflow:hidden}
+.lockbar::after{content:"";position:absolute;inset:auto 0 0 0;height:1px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--acc) 40%,transparent),transparent)}
+
+/* ── 卡片 ── */
+.card{background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 86%,transparent),color-mix(in srgb,var(--panel) 84%,transparent));border:1px solid color-mix(in srgb,var(--line) 94%,transparent);border-left:3px solid color-mix(in srgb,var(--line) 94%,transparent);
+  border-radius:14px;margin-bottom:10px;transition:transform var(--dur-fast) var(--ease),border-color var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease);position:relative;overflow:hidden;box-shadow:var(--elev-1)}
+.card::before{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 18%,color-mix(in srgb,#fff 10%,transparent) 42%,transparent 60%);transform:translateX(-125%);opacity:.8;pointer-events:none}
+.card:hover{transform:translateY(-2px);border-color:color-mix(in srgb,var(--acc) 44%,var(--line));box-shadow:var(--elev-2)}
+.card:hover::before{transform:translateX(118%);transition:transform .7s var(--ease)}
+.card.drag{opacity:.92;transform:translateY(-4px) scale(.992);box-shadow:var(--glow-free),var(--elev-3);border-color:color-mix(in srgb,var(--free) 64%,var(--line));z-index:3}
+.card.over{border-color:color-mix(in srgb,var(--free) 72%,var(--line));box-shadow:0 0 0 1px color-mix(in srgb,var(--free) 35%,transparent), 0 16px 36px color-mix(in srgb,var(--free) 12%,transparent)}
+.card.over::after{content:"";position:absolute;left:14px;right:14px;top:0;height:3px;border-radius:999px;background:linear-gradient(90deg,transparent,var(--free),transparent)}
+.ch{display:flex;align-items:flex-start;gap:10px;padding:12px 14px}
+.card[draggable=true] .ch{cursor:grab}
+.card[draggable=true] .ch:active{cursor:grabbing}
+.grip{color:var(--free);font-size:15px;line-height:1.5;flex:none;user-select:none;padding-top:2px;opacity:.82;transition:transform var(--dur-fast) var(--ease),opacity var(--dur-fast) var(--ease)}
+.card:hover .grip{opacity:1;transform:translateY(-1px)}
+.ct{flex:1;min-width:0}
+.ctitle{font-size:14px;font-weight:600;line-height:1.6;color:var(--tx)}
+.cmeta{font-size:12px;color:var(--tx3);margin-top:6px;display:flex;gap:8px;flex-wrap:wrap;
+  align-items:center;font-variant-numeric:tabular-nums;line-height:1.7}
+.card:hover .cmeta{color:var(--tx2)}
+.tag{background:linear-gradient(180deg,color-mix(in srgb,var(--panel3) 82%,transparent),color-mix(in srgb,var(--panel2) 90%,transparent));border:1px solid color-mix(in srgb,var(--line) 90%,transparent);border-radius:999px;padding:0 8px;font-size:12px;box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 6%,transparent)}
+.star{color:var(--warn)}
+.note{font-size:12px;color:color-mix(in srgb,var(--warn) 82%,var(--tx));margin-top:8px;line-height:1.7;padding:6px 8px;border-left:2px solid color-mix(in srgb,var(--warn) 55%,transparent);background:color-mix(in srgb,var(--warn) 9%,transparent);border-radius:8px}
+.cbtns{display:flex;gap:4px;flex:none;align-items:center;padding-top:1px}
+.ib{background:none;border:none;color:var(--tx3);cursor:pointer;font-size:14px;padding:6px 7px;
+  border-radius:8px;line-height:1;font-family:inherit;transition:transform var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease),color var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease)}
+.ib:hover{background:color-mix(in srgb,var(--panel3) 88%,transparent);color:var(--acc);transform:translateY(-1px);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 22%,transparent)}
+.ib.rm:hover{color:var(--bad);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--bad) 24%,transparent)}
+.ib[disabled]{opacity:.22;pointer-events:none}
+.body{display:grid;grid-template-rows:0fr;opacity:0;border-top:1px solid color-mix(in srgb,var(--line) 75%,transparent);padding:0 14px;background:linear-gradient(180deg,color-mix(in srgb,var(--panel3) 80%,transparent),transparent);transition:grid-template-rows var(--dur-slow) var(--ease),opacity var(--dur-base) var(--ease),padding var(--dur-base) var(--ease),border-color var(--dur-base) var(--ease)}
+.card.open .body{grid-template-rows:1fr;opacity:1;padding:12px 14px 14px;border-color:color-mix(in srgb,var(--acc) 20%,var(--line))}
+.bodyin{min-height:0;overflow:hidden}
+.ln{display:grid;grid-template-columns:58px 52px minmax(0,1fr);gap:10px;padding:6px 0;font-size:14px;line-height:1.82;align-items:flex-start;transition:opacity var(--dur-fast) var(--ease),transform var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease)}
+.ln.hasck{grid-template-columns:18px 58px 52px minmax(0,1fr)}
+.ln:hover{background:color-mix(in srgb,var(--acc) 5%,transparent)}
+.ln.off{opacity:.36;text-decoration:line-through;transform:translateX(3px)}
+.ln input{margin-top:4px;flex:none;accent-color:var(--acc);cursor:pointer}
+.ts{color:var(--tx3);font-size:12px;font-variant-numeric:tabular-nums;cursor:pointer;
+  min-width:0;font-family:ui-monospace,Menlo,monospace;padding:1px 6px;border-radius:999px;background:color-mix(in srgb,var(--panel3) 88%,transparent);border:1px solid color-mix(in srgb,var(--line) 88%,transparent);justify-self:start}
+.ts:hover{color:var(--acc);text-decoration:none;box-shadow:var(--glow-acc)}
+.sp{font-size:12px;font-weight:600;min-width:0;padding-top:2px}
+.sp.h{color:var(--host)} .sp.g{color:var(--guest)} .sp.x{color:var(--tx3)}
+.ltxt{min-width:0;color:var(--tx);word-break:break-word}
+
+/* ── 幕 ── */
+.act{margin:18px 0 10px;padding:10px 12px;background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 88%,transparent),color-mix(in srgb,var(--panel) 92%,transparent));border-radius:12px;
+  display:flex;align-items:center;gap:8px;border:1px solid color-mix(in srgb,var(--line) 92%,transparent);position:relative;overflow:hidden;box-shadow:var(--elev-1)}
+.act:first-child{margin-top:0}
+.act::after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 16%,color-mix(in srgb,var(--acc) 12%,transparent) 42%,transparent 62%);background-size:220px 100%;background-repeat:no-repeat;animation:title-sheen 11s linear infinite;pointer-events:none;opacity:.9}
+.act h3{font-size:13px;font-weight:600;color:var(--acc);flex:1;position:relative;z-index:1}
+.act span{font-size:12px;color:var(--tx3);font-variant-numeric:tabular-nums;position:relative;z-index:1}
+.gp{margin:18px 0 10px;font-size:12px;font-weight:600;color:var(--tx3);
+  display:flex;align-items:center;gap:8px}
+.gp:first-child{margin-top:0}
+.gp::after{content:"";flex:1;height:1px;background:linear-gradient(90deg,color-mix(in srgb,var(--acc) 12%,transparent),var(--line))}
+.empty{color:var(--tx3);text-align:center;padding:56px 24px;font-size:14px;line-height:2.05;background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 45%,transparent),transparent);border:1px dashed color-mix(in srgb,var(--line) 80%,transparent);border-radius:14px}
+
+/* ── 播放器 ── */
+#player{background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 96%,transparent),var(--panel));border-top:1px solid color-mix(in srgb,var(--line) 88%,transparent);padding:10px 16px;flex:none;
+  display:flex;align-items:center;gap:12px;box-shadow:var(--elev-1);position:relative;overflow:hidden}
+#player::before{content:"";position:absolute;inset:0;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--acc) 6%,transparent),transparent);transform:translateX(-120%);pointer-events:none}
+audio{height:32px;flex:1;max-width:480px}
+#nowp{font-size:13px;color:var(--tx2);flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;transition:color var(--dur-fast) var(--ease),opacity var(--dur-fast) var(--ease)}
+.card.playing{border-color:color-mix(in srgb,var(--acc) 56%,var(--line));box-shadow:var(--glow-acc),var(--elev-2)}
+.card.playing .ctitle{color:#fff;text-shadow:0 0 22px color-mix(in srgb,var(--acc) 16%,transparent)}
+.card.playing .ts{color:var(--acc);box-shadow:var(--glow-acc)}
+body.player-pulse #player{box-shadow:var(--glow-acc),var(--elev-2)}
+body.player-pulse #player::before{animation:header-scan 1.2s var(--ease) 1}
+body.player-pulse #nowp{color:var(--tx)}
+
+/* ── 新手引导（聚光灯式）── */
+#guide{position:fixed;inset:0;z-index:60;display:none}
+#guide.on{display:block}
+#gring{position:absolute;border:2px solid var(--acc);border-radius:14px;
+  box-shadow:0 0 0 9999px rgba(3,8,18,.62),0 0 0 1px color-mix(in srgb,var(--acc) 26%,transparent),0 0 34px color-mix(in srgb,var(--acc) 18%,transparent);pointer-events:none;
+  transition:left var(--dur-base) var(--ease),top var(--dur-base) var(--ease),width var(--dur-base) var(--ease),height var(--dur-base) var(--ease)}
+.gbox{position:absolute;background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 98%,transparent),var(--panel));border:1px solid color-mix(in srgb,var(--line) 92%,transparent);border-radius:16px;
+  width:min(520px,calc(100vw - 32px));display:flex;flex-direction:column;overflow:hidden;
+  box-shadow:var(--elev-3), inset 0 1px 0 color-mix(in srgb,#fff 8%,transparent)}
+.gstep{padding:20px 24px 4px}
+.gstep .gk{font-size:12px;color:var(--acc);font-weight:600;margin-bottom:8px}
+.gstep h3{font-size:16px;font-weight:600;margin-bottom:10px;line-height:1.55}
+.gstep p{font-size:14px;line-height:1.75;color:var(--tx2);margin-bottom:8px}
+.gstep p b{color:var(--tx);font-weight:600}
+.gft{display:flex;align-items:center;gap:12px;padding:12px 24px 16px}
+.gdots{display:flex;gap:6px;flex:1}
+.gdots i{width:8px;height:8px;border-radius:50%;background:var(--line);transition:transform var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease)}
+.gdots i.on{background:var(--acc);transform:scale(1.15);box-shadow:0 0 0 4px color-mix(in srgb,var(--acc) 14%,transparent)}
+.gbtn{background:var(--acc);border:none;color:#fff;border-radius:10px;padding:8px 20px;
+  cursor:pointer;font-size:14px;font-weight:600;font-family:inherit;transition:transform var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease),opacity var(--dur-fast) var(--ease)}
+.gbtn:hover{opacity:.92;transform:translateY(-1px);box-shadow:var(--glow-acc)}
+.gbtn.ghost{background:none;border:1px solid var(--line);color:var(--tx2);font-weight:400}
+.gbtn.ghost:hover{border-color:var(--acc);color:var(--tx)}
+
+/* ── 弹层 ── */
+#modal{position:fixed;inset:0;background:rgba(4,8,18,.72);display:none;align-items:center;justify-content:center;z-index:50;padding:24px;backdrop-filter:blur(10px)}
+#modal.on{display:flex}
+.mbox{background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 98%,transparent),var(--panel));border:1px solid color-mix(in srgb,var(--line) 92%,transparent);border-radius:16px;width:min(880px,100%);
+  max-height:86vh;display:flex;flex-direction:column;overflow:hidden;box-shadow:var(--elev-3), inset 0 1px 0 color-mix(in srgb,#fff 8%,transparent)}
+.mhd{padding:12px 16px;border-bottom:1px solid color-mix(in srgb,var(--line) 90%,transparent);display:flex;align-items:center;gap:12px;background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 50%,transparent),transparent)}
+.mhd h3{font-size:16px;flex:1}
+.mbox textarea{flex:1;background:linear-gradient(180deg,color-mix(in srgb,var(--panel3) 70%,transparent),var(--bg));color:var(--tx);border:none;padding:16px;
+  font:13px/1.85 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;resize:none;min-height:420px;outline:none}
+.hint{font-size:12px;color:var(--tx3);padding:8px 16px 0;line-height:1.75}
+
+/* ── 分析面板 ── */
+#vizPanel{display:flex;flex:1;flex-direction:column;overflow:hidden}
+#vizPanel .vhd{padding:12px 16px;border-bottom:1px solid color-mix(in srgb,var(--line) 90%,transparent);display:flex;align-items:center;gap:12px;background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 50%,transparent),transparent);flex:none}
+#vizPanel .vhd h2{font-size:14px;font-weight:600;color:var(--tx2);flex:1}
+#vizPanel .vbody{flex:1;overflow-y:auto;padding:16px;display:grid;grid-template-columns:repeat(auto-fit,minmax(420px,1fr));gap:16px;align-content:start}
+#vizPanel .vcard{background:linear-gradient(180deg,color-mix(in srgb,var(--panel2) 86%,transparent),color-mix(in srgb,var(--panel) 84%,transparent));border:1px solid color-mix(in srgb,var(--line) 94%,transparent);border-radius:14px;padding:14px 16px 16px;box-shadow:var(--elev-1);transition:transform var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease)}
+#vizPanel .vcard:hover{transform:translateY(-1px);box-shadow:var(--elev-2)}
+#vizPanel .vcard h3{font-size:13px;font-weight:600;color:var(--acc);margin-bottom:10px;display:flex;align-items:center;gap:8px}
+#vizPanel .vcard h3::before{content:"";width:6px;height:6px;border-radius:50%;background:var(--acc);box-shadow:0 0 8px color-mix(in srgb,var(--acc) 40%,transparent)}
+#vizPanel .vcard .vdesc{font-size:12px;color:var(--tx3);line-height:1.7;margin-bottom:12px}
+#vizPanel .vcanvas{min-height:220px;position:relative}
+#vizPanel .vcanvas svg{width:100%;height:100%;display:block}
+#vizPanel .vlegend{display:flex;gap:12px;flex-wrap:wrap;margin-top:10px;font-size:12px;color:var(--tx3)}
+#vizPanel .vlegend span{display:flex;align-items:center;gap:4px}
+#vizPanel .vlegend i{width:8px;height:8px;border-radius:2px;display:inline-block}
+#vizPanel .vstats{display:flex;gap:12px;flex-wrap:wrap;margin-top:8px;font-size:12px;color:var(--tx2)}
+#vizPanel .vstats span{background:color-mix(in srgb,var(--line) 20%,transparent);padding:4px 10px;border-radius:6px;border:1px solid var(--line)}
+
+@media (prefers-reduced-motion:reduce){
+  *,*::before,*::after{animation:none !important;transition:none !important;scroll-behavior:auto !important}
+  body.ready header,body.ready main>.col:first-child,body.ready main>.col:last-child,body.ready #player{animation:none !important}
+}
+</style>
+</head>
+<body>
+
+<header>
+  <div class="row">
+    <h1>新思播客 · 录制分析</h1>
+    <nav style="display:flex;gap:6px;align-items:center;margin-left:12px">
+      <a href="./重组台.html" style="font-size:13px;color:var(--tx2);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line);transition:all .2s" onmouseover="this.style.color='var(--acc)';this.style.borderColor='var(--acc)'" onmouseout="this.style.color='var(--tx2)';this.style.borderColor='var(--line)'">🔧 重组台</a>
+    </nav>
+    <div class="spacer"></div>
+    <button class="mini" onclick="renderAll()">⟳ 刷新数据</button>
+  </div>
+</header>
+
+<main id='vizPanel' style='display:flex;flex:1;flex-direction:column;overflow:hidden'>
+  <div class='vhd'>
+    <h2>📊 录制与导播分析</h2>
+    <span style='font-size:12px;color:var(--tx3)'>基于当前素材数据的可视化诊断</span>
+    <div class='spacer'></div>
+    <button class='mini' onclick='renderAll()'>⟳ 刷新数据</button>
+  </div>
+  <div class='vbody' id='vizBody'></div>
+</main>
+
+<script>
+const D = __DATA__;
+const BK = Object.fromEntries(D.blocks.map(b => [b.key, b]));
+const LS = 'xinsi-pod-v2';
+
+/* 自由组合默认排序：全部有效内容，001 在前、002 在后，按时间 */
+const CHRONO = D.blocks.filter(b => b.star > 0)
+  .sort((a,b) => a.part - b.part || a.start - b.start).map(b => b.key);
+const freeDefault = () => ({order:[...CHRONO], cut:{}, acts:[
+  {name:'第一部分（按时间顺序）', n:CHRONO.filter(k => BK[k].part === 1).length},
+  {name:'第二部分（按时间顺序）', n:CHRONO.filter(k => BK[k].part === 2).length}]});
+
+let S = load() || {view:'cert', free:null, off:{}};
+let LAST_TOTAL = null;
+let LAST_VIEW = null;
+let LAST_PLAY = null;
+function load(){ try{ return JSON.parse(localStorage.getItem(LS)); }catch(e){ return null; } }
+function save(){ localStorage.setItem(LS, JSON.stringify(S)); }
+
+const isFree = () => S.view === 'free';
+const curPre = () => D.presets.find(p => p.id === S.view);
+function curOrder(){ return isFree() ? S.free.order : curPre().order; }
+function curActs(){ return isFree() ? S.free.acts
+  : curPre().acts.map(a => ({name:a.name, n:a.keys.length})); }
+function curCut(k){ return isFree() ? (S.free.cut[k] || []) : (BK[k].skip || []); }
+
+const mmss = s => (s<0?'-':'') + Math.floor(Math.abs(s)/60) + ':' + String(Math.floor(Math.abs(s)%60)).padStart(2,'0');
+const hms  = s => { const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=(s%60).toFixed(1).padStart(4,'0');
+                    return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${x}`; };
+
+function bdur(k){
+  const b = BK[k]; if(!b) return 0;
+  const off = curCut(k);
+  if(!off.length) return b.dur;
+  return b.cues.reduce((t,c,i) => t + (off.includes(i) ? 0 : (c.e - c.s)), 0);
+}
+const total = () => curOrder().reduce((t,k) => t + bdur(k), 0);
+
+/* ── 视图切换 ── */
+function setView(id){
+  const prev = captureRunRects();
+  S.view = id;
+  if(isFree() && !S.free) S.free = freeDefault();
+  save(); renderAll(prev);
+}
+function copyToFree(){
+  const p = curPre(); if(!p) return;
+  const prev = captureRunRects();
+  stash();
+  const cut = {};
+  p.order.forEach(k => { if((BK[k].skip || []).length) cut[k] = [...BK[k].skip]; });
+  S.free = {order:[...p.order], cut,
+            acts:p.acts.map(a => ({name:a.name, n:a.keys.length}))};
+  S.view = 'free';
+  save(); renderAll(prev);
+}
+function resetFree(){ const prev = captureRunRects(); stash(); S.free = freeDefault(); save(); renderAll(prev); }
+
+let UNDO = null;
+function stash(){
+  if(!S.free) return;
+  UNDO = JSON.stringify(S.free);
+  const u = document.getElementById('undo');
+  u.style.display = ''; clearTimeout(u._t);
+  u._t = setTimeout(() => u.style.display = 'none', 15000);
+}
+function undoFree(){
+  if(!UNDO) return;
+  const prev = captureRunRects();
+  S.free = JSON.parse(UNDO); UNDO = null; S.view = 'free';
+  document.getElementById('undo').style.display = 'none';
+  save(); renderAll(prev);
+}
+
+/* ── 幕 reflow ── */
+function reflowActs(from, delta){
+  if(!isFree()) return;
+  let n = 0;
+  for(const a of S.free.acts){
+    if(from < n + a.n){ a.n = Math.max(0, a.n + delta); return; }
+    n += a.n;
+  }
+  if(S.free.acts.length) S.free.acts[S.free.acts.length-1].n += delta;
+}
+
+/* ── 渲染 ── */
+function spInfo(sp){
+  if(sp === '陈言') return ['h','陈言'];
+  if(sp === '孙路') return ['g','孙路'];
+  return ['x', sp || '·'];
+}
+function card(k, inRun, idx){
+  const b = BK[k]; if(!b) return '';
+  const edit = isFree();
+  const off  = curCut(k);
+  const open = S.off[k] ? ' open' : '';
+  const d    = bdur(k);
+  const trimmed = off.length ? ` <span style="color:var(--bad)">−${off.length}句</span>` : '';
+  const used = curOrder().includes(k);
+  const lines = b.cues.map((c,i) => {
+    const [cls, nm] = spInfo(c.sp);
+    return `<div class="ln${off.includes(i)?' off':''}${edit && inRun ? ' hasck':''}">
+      ${edit && inRun ? `<input type="checkbox" ${off.includes(i)?'':'checked'} onchange="cut('${k}',${i})">` : ''}
+      <span class="ts" onclick="seek(${b.part},${c.s},'${k}')">${mmss(c.s)}</span>
+      <span class="sp ${cls}">${nm}</span><span class="ltxt">${c.t}</span></div>`;
+  }).join('');
+
+  return `<div class="card${open}" data-k="${k}" ${inRun && edit ? 'draggable="true"' : ''} id="c-${inRun?'r':'l'}-${k}">
+    <div class="ch">
+      ${inRun && edit ? '<span class="grip">⣿</span>' : ''}
+      <div class="ct" onclick="expand('${k}')" style="cursor:pointer">
+        <div class="ctitle">${b.title}</div>
+        <div class="cmeta">
+          <span class="star">${'★'.repeat(b.star)}</span>
+          <span>${mmss(d)}${trimmed}</span>
+          <span class="tag">${D.themes[b.theme]||b.theme}</span>
+          <span>P${b.part} ${mmss(b.start)}</span>
+          ${!inRun && used ? '<span class="tag" style="color:var(--ok);border-color:color-mix(in srgb,var(--ok) 28%,var(--line))">已用</span>' : ''}
+        </div>
+        ${b.note ? `<div class="note">${b.note}</div>` : ''}
+      </div>
+      <div class="cbtns">
+        <button class="ib" onclick="seek(${b.part},${b.start},'${k}')" title="试听">▶</button>
+        ${inRun
+          ? (edit ? `<button class="ib" onclick="move(${idx},-1)" title="上移">↑</button>
+                     <button class="ib" onclick="move(${idx},1)" title="下移">↓</button>
+                     <button class="ib rm" onclick="drop(${idx})" title="移出">✕</button>` : '')
+          : (edit ? `<button class="ib" onclick="add('${k}')" title="加到节目单末尾" ${used?'disabled':''}>＋</button>`
+                  : `<button class="ib" disabled title="预设方案只读，进入自由组合后可添加">＋</button>`)}
+      </div>
+    </div>
+    <div class="body"><div class="bodyin">${lines}</div></div>
+  </div>`;
+}
+
+function renderRun(){
+  const el = document.getElementById('run');
+  const order = curOrder(), acts = curActs();
+  document.getElementById('lockbar').style.display = isFree() ? 'none' : '';
+  document.getElementById('freebar').style.display = isFree() ? '' : 'none';
+  if(!order.length){ el.innerHTML = '<div class="empty">节目单现在是空的<br>可从左侧素材库点 ＋ 加入，或先复制一套预设作为底稿</div>'; return; }
+  let h = '', n = 0, ai = 0;
+  order.forEach((k,i) => {
+    while(ai < acts.length && i === n){
+      const a = acts[ai];
+      const d = order.slice(n, n+a.n).reduce((t,x)=>t+bdur(x), 0);
+      h += `<div class="act"><h3>${a.name}</h3><span>${a.n} 块 · ${mmss(d)}</span></div>`;
+      n += a.n; ai++;
+      if(a.n === 0) continue; else break;
+    }
+    h += card(k, true, i);
+  });
+  el.innerHTML = h;
+  if(isFree()) bindDrag();
+}
+
+function renderLib(){
+  const q  = document.getElementById('q').value.trim().toLowerCase();
+  const th = document.getElementById('fTheme').value;
+  const st = +document.getElementById('fStar').value;
+  const un = document.getElementById('fUnused').checked;
+  const order = curOrder();
+  const list = D.blocks.filter(b =>
+      (th === 'all' || b.theme === th) && b.star >= st &&
+      (!un || !order.includes(b.key)) &&
+      (!q || b.title.toLowerCase().includes(q) || b.cues.some(c => c.t.toLowerCase().includes(q))));
+  const by = {};
+  list.forEach(b => (by[b.theme] = by[b.theme] || []).push(b));
+  let h = '';
+  Object.keys(D.themes).forEach(t => {
+    if(!by[t]) return;
+    const d = by[t].reduce((x,b) => x + b.dur, 0);
+    h += `<div class="gp">${D.themes[t]} · ${by[t].length} 块 · ${mmss(d)}</div>`;
+    by[t].forEach(b => h += card(b.key, false));
+  });
+  document.getElementById('lib').innerHTML = h || '<div class="empty">没有匹配的素材</div>';
+  document.getElementById('stat').textContent =
+    ` · 共 ${D.blocks.length} 块 / ${D.blocks.reduce((t,b)=>t+b.cues.length,0)} 句 · 当前筛出 ${list.length} 块`;
+}
+
+function renderMeter(){
+  const t = total();
+  const meterbox = document.getElementById('meterbox');
+  const totEl = document.getElementById('tot');
+  document.body.dataset.mode = isFree() ? 'free' : 'preset';
+  totEl.textContent = mmss(t);
+  const p = curPre();
+  document.getElementById('pname').textContent = isFree() ? '当前模式：🧩 自由组合（可编辑）' : (p ? `当前模式：${p.name}（只读参考）` : '');
+  document.getElementById('fill').style.width = Math.min(100, t/5400*100) + '%';
+  document.getElementById('fill').style.background = t < 3600 ? 'var(--warn)' : (t > 5400 ? 'var(--bad)' : 'var(--ok)');
+  meterbox.dataset.band = t < 3600 ? 'short' : (t > 5400 ? 'long' : 'good');
+  document.getElementById('hint2').innerHTML =
+    t < 3600 ? `<span class="out">还差 ${mmss(3600-t)} 到 1 小时</span>`
+    : t > 5400 ? `<span class="out">超出 1.5 小时 ${mmss(t-5400)}</span>`
+    : `<span class="in">✓ 在 60–90 分钟区间</span>`;
+  if(LAST_TOTAL !== null && LAST_TOTAL !== t){
+    meterbox.classList.remove('bump');
+    void meterbox.offsetWidth;
+    meterbox.classList.add('bump');
+    clearTimeout(renderMeter._mt);
+    renderMeter._mt = setTimeout(() => meterbox.classList.remove('bump'), 520);
+  }
+  LAST_TOTAL = t;
+  document.querySelectorAll('.pbtn').forEach(b => {
+    const on = b.dataset.p === S.view;
+    b.classList.toggle('on', on);
+    if(on && LAST_VIEW !== null && LAST_VIEW !== S.view){
+      b.classList.remove('switch-hit');
+      void b.offsetWidth;
+      b.classList.add('switch-hit');
+      clearTimeout(b._ht);
+      b._ht = setTimeout(() => b.classList.remove('switch-hit'), 520);
+    }
+  });
+  LAST_VIEW = S.view;
+  const fb = document.querySelector('.pbtn.freebtn');
+  if(fb && S.free) fb.querySelector('.fd').textContent =
+    mmss(S.free.order.reduce((x,k) => x + bdur0(k), 0));
+}
+function bdur0(k){  // 自由组合按钮上的时长（含其删剪）
+  const b = BK[k]; if(!b) return 0;
+  const off = (S.free && S.free.cut[k]) || [];
+  if(!off.length) return b.dur;
+  return b.cues.reduce((t,c,i) => t + (off.includes(i) ? 0 : (c.e - c.s)), 0);
+}
+function prefersReducedMotion(){
+  return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+}
+function pulseSection(id, cls, delay=900){
+  const el = document.getElementById(id);
+  if(!el) return;
+  el.classList.remove(cls);
+  void el.offsetWidth;
+  el.classList.add(cls);
+  clearTimeout(el._pulseT);
+  el._pulseT = setTimeout(() => el.classList.remove(cls), delay);
+}
+function setPlayingCard(key){
+  document.querySelectorAll('.card.playing').forEach(el => el.classList.remove('playing'));
+  if(!key) return;
+  document.querySelectorAll(`[data-k="${key}"]`).forEach(el => el.classList.add('playing'));
+}
+function captureRunRects(){
+  const out = {};
+  document.querySelectorAll('#run .card').forEach(el => out[el.dataset.k] = el.getBoundingClientRect());
+  return out;
+}
+function animateRunFlip(before){
+  if(!before || prefersReducedMotion()) return;
+  requestAnimationFrame(() => {
+    document.querySelectorAll('#run .card').forEach(el => {
+      const prev = before[el.dataset.k];
+      const next = el.getBoundingClientRect();
+      if(prev){
+        const dx = prev.left - next.left;
+        const dy = prev.top - next.top;
+        if(Math.abs(dx) > 1 || Math.abs(dy) > 1){
+          el.animate([
+            {transform:`translate(${dx}px,${dy}px) scale(.986)`},
+            {transform:'translate(0,0) scale(1)'}
+          ], {duration:260, easing:'cubic-bezier(.22,.8,.22,1)'});
+        }
+      }else{
+        el.animate([
+          {opacity:0, transform:'translateY(18px) scale(.98)'},
+          {opacity:1, transform:'translateY(0) scale(1)'}
+        ], {duration:240, easing:'cubic-bezier(.22,.8,.22,1)'});
+      }
+    });
+  });
+}
+function renderAll(prevRects){
+  renderRun(); renderLib(); renderMeter(); animateRunFlip(prevRects); setPlayingCard(LAST_PLAY);
+}
+
+/* ── 编辑操作（仅自由组合）── */
+function expand(k){ S.off[k] = !S.off[k]; save();
+  document.querySelectorAll(`[data-k="${k}"]`).forEach(e => e.classList.toggle('open', !!S.off[k])); }
+function toggleAll(v){ curOrder().forEach(k => S.off[k] = !!v); save(); renderRun(); }
+function cut(k,i){
+  if(!isFree()) return;
+  const a = S.free.cut[k] = S.free.cut[k] || [];
+  const j = a.indexOf(i); j < 0 ? a.push(i) : a.splice(j,1);
+  if(!a.length) delete S.free.cut[k];
+  save(); renderRun(); renderMeter();
+}
+function add(k){
+  if(!isFree() || S.free.order.includes(k)) return;
+  const prev = captureRunRects();
+  pulseSection('libCol','sending',720);
+  pulseSection('runCol','receiving',820);
+  S.free.order.push(k); reflowActs(S.free.order.length-1, 1);
+  save(); renderAll(prev);
+}
+function drop(i){
+  if(!isFree()) return;
+  const prev = captureRunRects();
+  const k = S.free.order[i]; reflowActs(i,-1);
+  S.free.order.splice(i,1); delete S.free.cut[k];
+  save(); renderAll(prev);
+}
+function move(i,d){
+  if(!isFree()) return;
+  const o = S.free.order, j = i + d;
+  if(j < 0 || j >= o.length) return;
+  const prev = captureRunRects();
+  [o[i], o[j]] = [o[j], o[i]];
+  save(); renderAll(prev);
+  document.getElementById('c-r-' + o[j])?.scrollIntoView({block:'nearest'});
+}
+
+/* ── 拖拽（仅自由组合）── */
+let dragI = null;
+function bindDrag(){
+  const runCol = document.getElementById('runCol');
+  document.querySelectorAll('#run .card').forEach((el,i) => {
+    el.ondragstart = e => {
+      dragI = i;
+      runCol.classList.add('sorting');
+      el.classList.add('drag');
+      e.dataTransfer.effectAllowed = 'move';
+    };
+    el.ondragend = () => {
+      dragI = null;
+      runCol.classList.remove('sorting');
+      document.querySelectorAll('.card').forEach(x => x.classList.remove('drag','over'));
+    };
+    el.ondragover  = e => { e.preventDefault(); if(dragI !== null && i !== dragI) el.classList.add('over'); };
+    el.ondragleave = () => el.classList.remove('over');
+    el.ondrop      = e => {
+      e.preventDefault(); el.classList.remove('over');
+      if(dragI === null || dragI === i) return;
+      const prev = captureRunRects();
+      const o = S.free.order;
+      const k = o.splice(dragI,1)[0];
+      o.splice(i, 0, k);
+      save(); renderAll(prev);
+    };
+  });
+}
+
+/* ── 试听 ── */
+function seek(part, t, blockKey){
+  const au = document.getElementById('au'), src = D.audio[part];
+  if(!au.src.endsWith(src)){ au.src = src; }
+  au.currentTime = t;
+  au.play().catch(() => { document.getElementById('nowp').textContent =
+    `找不到 ${src} — 请把本文件和两个 mp3 放在同一目录`; });
+  document.getElementById('nowp').textContent = `▶ 第${part}部分 ${mmss(t)}`;
+  const key = blockKey || Array.from(document.querySelectorAll(`[data-k]`)).find(el => {
+    const bk = BK[el.dataset.k];
+    return bk && bk.part === part && bk.start <= t && bk.end >= t;
+  })?.dataset.k;
+  LAST_PLAY = key || null;
+  setPlayingCard(LAST_PLAY);
+  document.body.classList.remove('player-pulse');
+  void document.body.offsetWidth;
+  document.body.classList.add('player-pulse');
+  clearTimeout(seek._t);
+  seek._t = setTimeout(() => document.body.classList.remove('player-pulse'), 900);
+}
+
+/* ── 导出 ── */
+function viewName(){ return isFree() ? '自由组合' : curPre().name; }
+function segs(k){
+  const b = BK[k], off = curCut(k);
+  const out = []; let cur = null;
+  b.cues.forEach((c,i) => {
+    if(off.includes(i)){ cur = null; return; }
+    if(cur && Math.abs(c.s - cur.e) < 1.2) cur.e = c.e;
+    else { cur = {s:c.s, e:c.e}; out.push(cur); }
+  });
+  return out;
+}
+function exportCue(){
+  const order = curOrder(), acts = curActs();
+  let o = `# 新思播客 · 剪辑清单\n# 方案：${viewName()}\n`;
+  o += `# 成片时长：${mmss(total())}　块数：${order.length}\n`;
+  o += `# 音频：1=${D.audio[1]}　2=${D.audio[2]}\n`;
+  o += `# 按下表顺序拼接；同一块内的多行是句子级删剪后剩下的片段。\n\n`;
+  o += `序号\t音频\t入点\t出点\t时长\t标题\n`;
+  let n = 0, acc = 0, ai = 0, cnt = 0;
+  order.forEach((k,i) => {
+    while(ai < acts.length && i === cnt){
+      o += `\n### ${acts[ai].name}\n`; cnt += acts[ai].n; ai++;
+      if(acts[ai-1].n === 0) continue; else break;
+    }
+    const b = BK[k];
+    segs(k).forEach((s,j) => {
+      n++; acc += s.e - s.s;
+      o += `${n}\t${b.part}\t${hms(s.s)}\t${hms(s.e)}\t${mmss(s.e-s.s)}\t${b.title}${j?' (续)':''}\n`;
+    });
+  });
+  o += `\n# 合计 ${n} 段　${mmss(acc)}\n`;
+  show('剪辑清单', o, '制表符分隔，可直接粘进 Excel / Numbers。入出点为源文件绝对时间码（HH:MM:SS.s）。');
+}
+function exportScript(){
+  const order = curOrder(), acts = curActs(), p = curPre();
+  let o = `# ${viewName()}\n\n> 成片时长 ${mmss(total())} · ${order.length} 块\n`;
+  if(p) o += `>\n> ${p.desc}\n`;
+  let cnt = 0, ai = 0;
+  order.forEach((k,i) => {
+    while(ai < acts.length && i === cnt){
+      o += `\n\n## ${acts[ai].name}\n`; cnt += acts[ai].n; ai++;
+      if(acts[ai-1].n === 0) continue; else break;
+    }
+    const b = BK[k], off = curCut(k);
+    o += `\n### ${b.title}　\`P${b.part} ${mmss(b.start)}–${mmss(b.end)}\`\n`;
+    if(b.note) o += `> ⚠️ ${b.note}\n`;
+    o += '\n';
+    let last = null;
+    b.cues.forEach((c,j) => {
+      if(off.includes(j)) return;
+      if(c.sp !== last){ o += `\n**${c.sp}**［P${b.part} ${hms(c.s)}］：`; last = c.sp; }
+      o += c.t + '。';
+    });
+    o += '\n';
+  });
+  show('逐字稿', o, 'Markdown 格式，已按节目单顺序重排，被你关掉的句子不会出现。');
+}
+function show(t, body, hint){
+  document.getElementById('mt').textContent = t;
+  document.getElementById('mh').textContent = hint;
+  document.getElementById('mo').value = body;
+  document.getElementById('modal').classList.add('on');
+}
+function copyOut(){
+  const ta = document.getElementById('mo');
+  ta.select(); document.execCommand('copy');
+  const b = event.target; const o = b.textContent; b.textContent = '已复制 ✓';
+  setTimeout(() => b.textContent = o, 1400);
+}
+
+/* ── 可视化分析 ── */
+function renderAll(){
+  const body = document.getElementById('vizBody');
+  body.innerHTML = '';
+  vizOverview(body);
+  vizTurnDistribution(body);
+  vizTimeShare(body);
+  vizInvalidDistribution(body);
+  vizInvalidReasons(body);
+  vizThemeDrift(body);
+  vizPresetConflict(body);
+  vizPareto(body);
+  vizJumpRisk(body);
+  vizFillerWords(body);
+  vizDensity(body);
+  vizTopicFocus(body);
+}
+
+/* 0. 数据总览卡片 */
+function vizOverview(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  const totalBlocks = D.blocks.length;
+  const validBlocks = D.blocks.filter(b => b.kind === 'ok').length;
+  const invalidBlocks = D.blocks.filter(b => b.kind === 'invalid').length;
+  const excludedBlocks = D.blocks.filter(b => b.kind === 'excluded').length;
+  const totalDur = D.blocks.reduce((s,b) => s + b.dur, 0);
+  const totalCues = D.blocks.reduce((s,b) => s + b.cues.length, 0);
+  card.innerHTML = `<h3>📋 录制总览</h3>
+    <div class="vstats">
+      <span>总素材块 ${totalBlocks}</span>
+      <span>有效 ${validBlocks}</span>
+      <span>闲聊 ${invalidBlocks}</span>
+      <span>场外 ${excludedBlocks}</span>
+      <span>总时长 ${mmss(Math.round(totalDur))}</span>
+      <span>总句数 ${totalCues}</span>
+      <span>P1 时长 ${mmss(Math.round(D.blocks.filter(b=>b.part===1).reduce((s,b)=>s+b.dur,0)))}</span>
+      <span>P2 时长 ${mmss(Math.round(D.blocks.filter(b=>b.part===2).reduce((s,b)=>s+b.dur,0)))}</span>
+    </div>`;
+  container.appendChild(card);
+}
+
+/* 1. 说话人话轮分布（合并P1/P2，P1在前） */
+function vizTurnDistribution(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>说话人话轮分布</h3><div class="vdesc">全部时间轴上的话轮条带，颜色区分陈言/孙路/杨林/现场 · P1在前，P2接续</div><div class="vcanvas" id="viz-turn"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const w = el.clientWidth || 800, h = 120, pad = 32;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); svg.setAttribute('preserveAspectRatio','none');
+  el.appendChild(svg);
+  const colors = {陈言:'var(--host)', 孙路:'var(--guest)', 杨林:'var(--warn)', 现场:'var(--tx3)', '·':'var(--tx3)'};
+  const p1Dur = Math.max(...D.blocks.filter(b=>b.part===1).map(b=>b.end));
+  const totalDur = p1Dur + Math.max(...D.blocks.filter(b=>b.part===2).map(b=>b.end));
+  const scaleX = (w - pad*2) / totalDur;
+  const y = 20, rowH = h - 40;
+  [1,2].forEach(part => {
+    const blocks = D.blocks.filter(b => b.part === part).sort((a,b)=>a.start-b.start);
+    const offset = part === 2 ? p1Dur : 0;
+    blocks.forEach(b => {
+      b.cues.forEach(c => {
+        const x = pad + (c.s + offset) * scaleX;
+        const cw = Math.max(1, (c.e - c.s) * scaleX);
+        const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+        rect.setAttribute('x', x); rect.setAttribute('y', y);
+        rect.setAttribute('width', cw); rect.setAttribute('height', rowH - 8);
+        rect.setAttribute('fill', colors[c.sp] || colors['·']);
+        rect.setAttribute('rx', 1); rect.setAttribute('opacity', 0.85);
+        svg.appendChild(rect);
+      });
+    });
+  });
+  const midX = pad + p1Dur * scaleX;
+  const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+  line.setAttribute('x1', midX); line.setAttribute('x2', midX);
+  line.setAttribute('y1', y); line.setAttribute('y2', y + rowH - 8);
+  line.setAttribute('stroke', 'var(--tx3)'); line.setAttribute('stroke-dasharray', '4 3');
+  line.setAttribute('opacity', 0.6);
+  svg.appendChild(line);
+  const t1 = document.createElementNS('http://www.w3.org/2000/svg','text');
+  t1.setAttribute('x', midX - 6); t1.setAttribute('y', h - 6); t1.setAttribute('text-anchor', 'end');
+  t1.setAttribute('fill', 'var(--tx3)'); t1.setAttribute('font-size', 10); t1.textContent = 'P1';
+  svg.appendChild(t1);
+  const t2 = document.createElementNS('http://www.w3.org/2000/svg','text');
+  t2.setAttribute('x', midX + 6); t2.setAttribute('y', h - 6); t2.setAttribute('text-anchor', 'start');
+  t2.setAttribute('fill', 'var(--tx3)'); t2.setAttribute('font-size', 10); t2.textContent = 'P2';
+  svg.appendChild(t2);
+  const legend = document.createElement('div'); legend.className = 'vlegend';
+  Object.entries(colors).forEach(([name, col]) => { if(name === '·') return; legend.innerHTML += `<span><i style="background:${col}"></i>${name}</span>`; });
+  card.appendChild(legend);
+}
+
+/* 2. 时间占比时间线分布 */
+function vizTimeShare(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>说话人时间占比时间线</h3><div class="vdesc">按10分钟区间统计各说话人的累计时长，识别谁主导了哪个时段</div><div class="vcanvas" id="viz-timeshare"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const w = el.clientWidth || 800, h = 200, pad = {t:24,r:16,b:40,l:48};
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
+  const colors = {陈言:'var(--host)', 孙路:'var(--guest)', 杨林:'var(--warn)', 现场:'var(--tx3)'};
+  const p1Dur = Math.max(...D.blocks.filter(b=>b.part===1).map(b=>b.end));
+  const totalDur = p1Dur + Math.max(...D.blocks.filter(b=>b.part===2).map(b=>b.end));
+  const binSize = 600;
+  const bins = Math.ceil(totalDur / binSize);
+  const speakers = Object.keys(colors);
+  const ch = (h - pad.t - pad.b) / speakers.length;
+  const cw = (w - pad.l - pad.r) / bins;
+  speakers.forEach((sp, si) => {
+    const y = pad.t + si * ch;
+    for(let bi=0; bi<bins; bi++){
+      const binStart = bi * binSize;
+      const binEnd = (bi+1) * binSize;
+      let dur = 0;
+      D.blocks.forEach(b => {
+        const offset = b.part === 2 ? p1Dur : 0;
+        b.cues.forEach(c => {
+          if(c.sp !== sp) return;
+          const cs = c.s + offset, ce = c.e + offset;
+          if(ce <= binStart || cs >= binEnd) return;
+          dur += Math.min(ce, binEnd) - Math.max(cs, binStart);
+        });
+      });
+      const alpha = dur / binSize;
+      const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+      rect.setAttribute('x', pad.l + bi * cw + 0.5);
+      rect.setAttribute('y', y + 2);
+      rect.setAttribute('width', Math.max(1, cw - 1));
+      rect.setAttribute('height', ch - 6);
+      rect.setAttribute('fill', colors[sp]);
+      rect.setAttribute('opacity', 0.15 + alpha * 0.85);
+      rect.setAttribute('rx', 1);
+      svg.appendChild(rect);
+    }
+    const label = document.createElementNS('http://www.w3.org/2000/svg','text');
+    label.setAttribute('x', pad.l - 6); label.setAttribute('y', y + ch/2 + 3);
+    label.setAttribute('text-anchor', 'end'); label.setAttribute('fill', 'var(--tx2)');
+    label.setAttribute('font-size', 10); label.textContent = sp;
+    svg.appendChild(label);
+  });
+  for(let i=0; i<=bins; i+=3){
+    const x = pad.l + i * cw;
+    const tx = document.createElementNS('http://www.w3.org/2000/svg','text');
+    tx.setAttribute('x', x); tx.setAttribute('y', h - 10); tx.setAttribute('text-anchor', 'middle');
+    tx.setAttribute('fill', 'var(--tx3)'); tx.setAttribute('font-size', 9);
+    tx.textContent = (i * 10) + 'min';
+    svg.appendChild(tx);
+  }
+  const legend = document.createElement('div'); legend.className = 'vlegend';
+  legend.innerHTML = '<span>颜色深浅 = 该时段该说话人占比</span>';
+  card.appendChild(legend);
+}
+
+/* 3. 有效与无效内容分布 */
+function vizInvalidDistribution(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>有效与无效内容分布</h3><div class="vdesc">ok（有效素材）、invalid（录制前闲聊）、excluded（场外提问）的时长占比</div><div class="vcanvas" id="viz-invalid"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const w = el.clientWidth || 400, h = 220, r = Math.min(w, h)/2 - 20;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
+  const groups = {ok:0, invalid:0, excluded:0};
+  D.blocks.forEach(b => { groups[b.kind] = (groups[b.kind]||0) + b.dur; });
+  const total = Object.values(groups).reduce((a,b)=>a+b,0);
+  const colors = {ok:'var(--ok)', invalid:'var(--bad)', excluded:'var(--warn)'};
+  const labels = {ok:'有效素材', invalid:'录制前闲聊', excluded:'场外提问'};
+  let angle = -Math.PI/2; const cx = w/2, cy = h/2;
+  Object.entries(groups).forEach(([kind, dur]) => {
+    if(!dur) return;
+    const a = (dur/total) * Math.PI*2;
+    const x1 = cx + r * Math.cos(angle); const y1 = cy + r * Math.sin(angle);
+    const x2 = cx + r * Math.cos(angle+a); const y2 = cy + r * Math.sin(angle+a);
+    const large = a > Math.PI ? 1 : 0;
+    const path = document.createElementNS('http://www.w3.org/2000/svg','path');
+    path.setAttribute('d', `M ${cx} ${cy} L ${x1} ${y1} A ${r} ${r} 0 ${large} 1 ${x2} ${y2} Z`);
+    path.setAttribute('fill', colors[kind]); path.setAttribute('stroke', 'var(--panel)'); path.setAttribute('stroke-width', 2);
+    svg.appendChild(path);
+    const mid = angle + a/2;
+    const tx = cx + (r*0.65) * Math.cos(mid); const ty = cy + (r*0.65) * Math.sin(mid);
+    const text = document.createElementNS('http://www.w3.org/2000/svg','text');
+    text.setAttribute('x', tx); text.setAttribute('y', ty);
+    text.setAttribute('text-anchor', 'middle'); text.setAttribute('dominant-baseline', 'middle');
+    text.setAttribute('fill', '#fff'); text.setAttribute('font-size', 11); text.setAttribute('font-weight', 600);
+    text.textContent = Math.round(dur/total*100)+'%';
+    svg.appendChild(text);
+    angle += a;
+  });
+  const legend = document.createElement('div'); legend.className = 'vlegend';
+  Object.entries(labels).forEach(([k,l]) => {
+    legend.innerHTML += `<span><i style="background:${colors[k]}"></i>${l} ${mmss(Math.round(groups[k]))}</span>`;
+  });
+  card.appendChild(legend);
+}
+
+/* 4. 无效内容原因分析 */
+function vizInvalidReasons(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>无效内容构成与原因</h3><div class="vdesc">分析invalid/excluded内容的标题和关键词，归纳导致无效的原因</div><div class="vcanvas" id="viz-reasons"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const invalid = D.blocks.filter(b => b.kind !== 'ok');
+  const categories = {};
+  invalid.forEach(b => {
+    const t = b.title.toLowerCase();
+    let cat = '其他';
+    if(t.includes('闲聊') || t.includes('准备') || t.includes('寒暄')) cat = '录制前闲聊';
+    else if(t.includes('提问') || t.includes('问题') || t.includes('q&a')) cat = '场外提问';
+    else if(t.includes('休息') || t.includes('中断') || t.includes('暂停')) cat = '录制中断';
+    else if(t.includes('测试') || t.includes('试音') || t.includes('调试')) cat = '技术调试';
+    else if(t.includes('重复') || t.includes('再说') || t.includes('重来')) cat = '口误/重复';
+    else if(b.theme === 'meta') cat = '元对话';
+    categories[cat] = (categories[cat]||0) + b.dur;
+  });
+  const w = el.clientWidth || 600, h = 220, pad = {t:20,r:24,b:40,l:120};
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
+  const entries = Object.entries(categories).sort((a,b)=>b[1]-a[1]);
+  const max = Math.max(...entries.map(e=>e[1]));
+  const barH = (h - pad.t - pad.b) / entries.length;
+  const catColors = ['var(--bad)', 'var(--warn)', '#a371f7', '#58a6ff', '#d2a8ff', 'var(--tx3)'];
+  entries.forEach(([cat, dur], i) => {
+    const y = pad.t + i * barH + 4;
+    const bw = (dur / max) * (w - pad.l - pad.r);
+    const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    rect.setAttribute('x', pad.l); rect.setAttribute('y', y); rect.setAttribute('width', bw); rect.setAttribute('height', barH - 8);
+    rect.setAttribute('fill', catColors[i % catColors.length]); rect.setAttribute('rx', 3); rect.setAttribute('opacity', 0.8);
+    svg.appendChild(rect);
+    const label = document.createElementNS('http://www.w3.org/2000/svg','text');
+    label.setAttribute('x', pad.l - 6); label.setAttribute('y', y + barH/2);
+    label.setAttribute('text-anchor', 'end'); label.setAttribute('fill', 'var(--tx2)');
+    label.setAttribute('font-size', 11); label.textContent = cat;
+    svg.appendChild(label);
+    const val = document.createElementNS('http://www.w3.org/2000/svg','text');
+    val.setAttribute('x', pad.l + bw + 4); val.setAttribute('y', y + barH/2);
+    val.setAttribute('fill', 'var(--tx2)'); val.setAttribute('font-size', 10);
+    val.textContent = mmss(Math.round(dur));
+    svg.appendChild(val);
+  });
+  const info = document.createElement('div'); info.className = 'vdesc'; info.style.marginTop = '8px';
+  const totalInvalidDur = invalid.reduce((s,b)=>s+b.dur,0);
+  const totalDur = D.blocks.reduce((s,b)=>s+b.dur,0);
+  info.innerHTML = `总计 ${invalid.length} 个无效块，占 ${(totalInvalidDur/totalDur*100).toFixed(1)}% 时长。主要原因：${entries.slice(0,3).map(e=>e[0]).join('、')}。`;
+  card.appendChild(info);
+}
+
+/* 5. 主题分布（合并P1/P2，P1在前） */
+function vizThemeDrift(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>主题分布与切换</h3><div class="vdesc">全部时间轴上各主题的累积分布，颜色区分12类主题 · P1在前，P2接续</div><div class="vcanvas" id="viz-theme"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const w = el.clientWidth || 800, h = 120, pad = 32;
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); svg.setAttribute('preserveAspectRatio','none');
+  el.appendChild(svg);
+  const themeColors = ['#4f9dff','#3fb950','#d29922','#f85149','#a371f7','#58a6ff','#7ee787','#e3b341','#ff7b72','#d2a8ff','#79c0ff','#56d364'];
+  const themeList = Object.keys(D.themes);
+  const p1Dur = Math.max(...D.blocks.filter(b=>b.part===1).map(b=>b.end));
+  const totalDur = p1Dur + Math.max(...D.blocks.filter(b=>b.part===2).map(b=>b.end));
+  const scaleX = (w - pad*2) / totalDur;
+  const y = 20, rowH = h - 40;
+  let xOff = pad;
+  D.blocks.sort((a,b) => a.part - b.part || a.start - b.start).forEach(b => {
+    const offset = b.part === 2 ? p1Dur : 0;
+    const bw = Math.max(1, b.dur * scaleX);
+    const ti = themeList.indexOf(b.theme);
+    const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    rect.setAttribute('x', xOff); rect.setAttribute('y', y);
+    rect.setAttribute('width', bw); rect.setAttribute('height', rowH - 6);
+    rect.setAttribute('fill', themeColors[ti % themeColors.length]);
+    rect.setAttribute('rx', 2); rect.setAttribute('opacity', 0.88);
+    svg.appendChild(rect);
+    xOff += bw;
+  });
+  const midX = pad + p1Dur * scaleX;
+  const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+  line.setAttribute('x1', midX); line.setAttribute('x2', midX);
+  line.setAttribute('y1', y); line.setAttribute('y2', y + rowH - 6);
+  line.setAttribute('stroke', 'var(--tx3)'); line.setAttribute('stroke-dasharray', '4 3');
+  line.setAttribute('opacity', 0.6);
+  svg.appendChild(line);
+  const t1 = document.createElementNS('http://www.w3.org/2000/svg','text');
+  t1.setAttribute('x', midX - 6); t1.setAttribute('y', h - 6); t1.setAttribute('text-anchor', 'end');
+  t1.setAttribute('fill', 'var(--tx3)'); t1.setAttribute('font-size', 10); t1.textContent = 'P1';
+  svg.appendChild(t1);
+  const t2 = document.createElementNS('http://www.w3.org/2000/svg','text');
+  t2.setAttribute('x', midX + 6); t2.setAttribute('y', h - 6); t2.setAttribute('text-anchor', 'start');
+  t2.setAttribute('fill', 'var(--tx3)'); t2.setAttribute('font-size', 10); t2.textContent = 'P2';
+  svg.appendChild(t2);
+  const legend = document.createElement('div'); legend.className = 'vlegend';
+  themeList.slice(0,8).forEach((t,i) => {
+    legend.innerHTML += `<span><i style="background:${themeColors[i % themeColors.length]}"></i>${D.themes[t]}</span>`;
+  });
+  card.appendChild(legend);
+}
+
+/* 6. 预设方案冲突矩阵 */
+function vizPresetConflict(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>预设方案素材冲突矩阵</h3><div class="vdesc">4套方案 × 素材块的使用热力图，颜色深浅代表该块在方案中的星级</div><div class="vcanvas" id="viz-conflict"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const w = el.clientWidth || 800, h = 260, pad = {t:24,r:16,b:40,l:80};
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
+  const presets = D.presets; const usedKeys = new Set();
+  presets.forEach(p => p.order.forEach(k => usedKeys.add(k)));
+  const keys = Array.from(usedKeys).sort((a,b)=>BK[a].start-BK[b].start);
+  const cw = (w - pad.l - pad.r) / keys.length; const ch = (h - pad.t - pad.b) / presets.length;
+  presets.forEach((p, pi) => {
+    const set = new Set(p.order);
+    keys.forEach((k, ki) => {
+      const b = BK[k]; const used = set.has(k);
+      const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+      rect.setAttribute('x', pad.l + ki*cw + 0.5); rect.setAttribute('y', pad.t + pi*ch + 0.5);
+      rect.setAttribute('width', Math.max(1, cw-1)); rect.setAttribute('height', Math.max(1, ch-1));
+      rect.setAttribute('rx', 1);
+      if(used){ const star = b.star || 0; const alpha = 0.25 + star * 0.25;
+        rect.setAttribute('fill', `color-mix(in srgb, var(--acc) ${Math.round(alpha*100)}%, transparent)`);
+      } else { rect.setAttribute('fill', 'color-mix(in srgb, var(--line) 40%, transparent)'); }
+      svg.appendChild(rect);
+    });
+    const label = document.createElementNS('http://www.w3.org/2000/svg','text');
+    label.setAttribute('x', pad.l - 6); label.setAttribute('y', pad.t + pi*ch + ch/2 + 4);
+    label.setAttribute('text-anchor', 'end'); label.setAttribute('fill', 'var(--tx2)');
+    label.setAttribute('font-size', 11); label.textContent = p.name.split('｜')[0];
+    svg.appendChild(label);
+  });
+  const xlabel = document.createElementNS('http://www.w3.org/2000/svg','text');
+  xlabel.setAttribute('x', pad.l + (w-pad.l-pad.r)/2); xlabel.setAttribute('y', h - 10);
+  xlabel.setAttribute('text-anchor', 'middle'); xlabel.setAttribute('fill', 'var(--tx3)');
+  xlabel.setAttribute('font-size', 11); xlabel.textContent = `${keys.length} 个被使用素材块（按时间排序）`;
+  svg.appendChild(xlabel);
+}
+
+/* 7. 帕累托图 */
+function vizPareto(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>成片时长帕累托图</h3><div class="vdesc">按块时长排序的累积占比，标注60/90分钟目标线</div><div class="vcanvas" id="viz-pareto"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const w = el.clientWidth || 800, h = 240, pad = {t:20,r:24,b:32,l:48};
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
+  const blocks = D.blocks.filter(b => b.star > 0).sort((a,b)=>b.dur-a.dur);
+  const total = blocks.reduce((s,b)=>s+b.dur,0);
+  const cw = (w - pad.l - pad.r) / blocks.length;
+  let cum = 0; const pts = [];
+  blocks.forEach((b, i) => {
+    cum += b.dur;
+    const x = pad.l + i * cw + cw/2;
+    const y = pad.t + (h - pad.t - pad.b) * (1 - cum/total);
+    pts.push(`${x},${y}`);
+    const bar = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    bar.setAttribute('x', pad.l + i*cw + 0.5); bar.setAttribute('y', pad.t + (h - pad.t - pad.b) * (1 - b.dur/total));
+    bar.setAttribute('width', Math.max(1, cw-1)); bar.setAttribute('height', (h - pad.t - pad.b) * (b.dur/total));
+    bar.setAttribute('fill', 'color-mix(in srgb, var(--acc) 18%, transparent)'); bar.setAttribute('rx', 1);
+    svg.appendChild(bar);
+  });
+  const line = document.createElementNS('http://www.w3.org/2000/svg','polyline');
+  line.setAttribute('points', pts.join(' ')); line.setAttribute('fill', 'none');
+  line.setAttribute('stroke', 'var(--acc)'); line.setAttribute('stroke-width', 2);
+  svg.appendChild(line);
+  [3600, 5400].forEach(target => {
+    const ratio = target / total; if(ratio > 1) return;
+    const y = pad.t + (h - pad.t - pad.b) * (1 - ratio);
+    const l = document.createElementNS('http://www.w3.org/2000/svg','line');
+    l.setAttribute('x1', pad.l); l.setAttribute('x2', w - pad.r); l.setAttribute('y1', y); l.setAttribute('y2', y);
+    l.setAttribute('stroke', 'var(--ok)'); l.setAttribute('stroke-dasharray', '4 3'); l.setAttribute('opacity', 0.6);
+    svg.appendChild(l);
+    const t = document.createElementNS('http://www.w3.org/2000/svg','text');
+    t.setAttribute('x', w - pad.r + 4); t.setAttribute('y', y + 3); t.setAttribute('fill', 'var(--ok)'); t.setAttribute('font-size', 10);
+    t.textContent = ratio === 3600/total ? '60min' : '90min'; svg.appendChild(t);
+  });
+  const legend = document.createElement('div'); legend.className = 'vlegend';
+  legend.innerHTML = '<span><i style="background:color-mix(in srgb,var(--acc) 18%,transparent)"></i>单块时长</span><span><i style="background:var(--acc);width:16px;height:2px;border-radius:0"></i>累积占比</span><span style="color:var(--ok)">── 60min / 90min 目标</span>';
+  card.appendChild(legend);
+}
+
+/* 8. 跳接点风险 */
+function vizJumpRisk(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>跳接点衔接风险</h3><div class="vdesc">4套方案中相邻块之间的跳接风险分布（基于 skip 句数量和主题跳跃）</div><div class="vcanvas" id="viz-jump"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const w = el.clientWidth || 800, h = 220, pad = {t:16,r:16,b:40,l:80};
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
+  const presets = D.presets; const rowH = (h - pad.t - pad.b) / presets.length; const maxRisk = 5;
+  presets.forEach((p, pi) => {
+    const y = pad.t + pi * rowH; const jumps = [];
+    for(let i=0;i<p.order.length-1;i++){
+      const a = BK[p.order[i]], b = BK[p.order[i+1]];
+      const skipRisk = (a.skip?.length||0) + (b.skip?.length||0);
+      const themeJump = a.theme !== b.theme ? 2 : 0;
+      const timeJump = Math.abs(b.start - a.end) > 120 ? 1 : 0;
+      const risk = Math.min(maxRisk, skipRisk + themeJump + timeJump); jumps.push(risk);
+    }
+    const cw = (w - pad.l - pad.r) / Math.max(jumps.length, 1);
+    jumps.forEach((risk, i) => {
+      const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+      rect.setAttribute('x', pad.l + i*cw + 0.5); rect.setAttribute('y', y + 2);
+      rect.setAttribute('width', Math.max(1, cw-1)); rect.setAttribute('height', rowH - 6);
+      const alpha = 0.15 + risk/maxRisk * 0.75;
+      const color = risk >= 3 ? 'var(--bad)' : (risk >= 1 ? 'var(--warn)' : 'var(--ok)');
+      rect.setAttribute('fill', `color-mix(in srgb, ${color} ${Math.round(alpha*100)}%, transparent)`); rect.setAttribute('rx', 2);
+      svg.appendChild(rect);
+    });
+    const label = document.createElementNS('http://www.w3.org/2000/svg','text');
+    label.setAttribute('x', pad.l - 6); label.setAttribute('y', y + rowH/2 + 3);
+    label.setAttribute('text-anchor', 'end'); label.setAttribute('fill', 'var(--tx2)');
+    label.setAttribute('font-size', 11); label.textContent = p.name.split('｜')[0];
+    svg.appendChild(label);
+  });
+  const xlabel = document.createElementNS('http://www.w3.org/2000/svg','text');
+  xlabel.setAttribute('x', pad.l + (w-pad.l-pad.r)/2); xlabel.setAttribute('y', h - 10);
+  xlabel.setAttribute('text-anchor', 'middle'); xlabel.setAttribute('fill', 'var(--tx3)');
+  xlabel.setAttribute('font-size', 11); xlabel.textContent = '跳接点序号（左→右为方案顺序）';
+  svg.appendChild(xlabel);
+  const legend = document.createElement('div'); legend.className = 'vlegend';
+  legend.innerHTML = '<span><i style="background:color-mix(in srgb,var(--ok) 30%,transparent)"></i>低风险</span><span><i style="background:color-mix(in srgb,var(--warn) 60%,transparent)"></i>中风险</span><span><i style="background:color-mix(in srgb,var(--bad) 90%,transparent)"></i>高风险</span>';
+  card.appendChild(legend);
+}
+
+/* 9. 填充词/口头禅分析 */
+function vizFillerWords(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>口头禅与填充词统计</h3><div class="vdesc">剪辑师常关注的口语杂质：高频填充词、口头禅，辅助判断是否需要清理</div><div class="vcanvas" id="viz-filler"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const fillers = {
+    '嗯/呃/啊': /嗯|呃|啊|哦|唉/g,
+    '然后': /然后/g,
+    '就是': /就是/g,
+    '对/对的对': /^(对|是的|没错|对的对)$/g,
+    '这个/那个': /这个|那个/g,
+    '所以/但是': /所以|但是|不过/g,
+    '可能/大概': /可能|大概|也许|差不多/g
+  };
+  const results = {};
+  Object.entries(fillers).forEach(([name, regex]) => {
+    let count = 0;
+    D.blocks.forEach(b => b.cues.forEach(c => { count += (c.t.match(regex) || []).length; }));
+    results[name] = count;
+  });
+  const w = el.clientWidth || 600, h = 220, pad = {t:20,r:24,b:40,l:80};
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
+  const entries = Object.entries(results).sort((a,b)=>b[1]-a[1]);
+  const max = Math.max(...entries.map(e=>e[1]));
+  const barH = (h - pad.t - pad.b) / entries.length;
+  const colors = ['var(--bad)','var(--warn)','#a371f7','#58a6ff','#d2a8ff','#7ee787','#e3b341'];
+  entries.forEach(([name, count], i) => {
+    const y = pad.t + i * barH + 4;
+    const bw = (count / max) * (w - pad.l - pad.r);
+    const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    rect.setAttribute('x', pad.l); rect.setAttribute('y', y); rect.setAttribute('width', bw); rect.setAttribute('height', barH - 8);
+    rect.setAttribute('fill', colors[i % colors.length]); rect.setAttribute('rx', 3); rect.setAttribute('opacity', 0.8);
+    svg.appendChild(rect);
+    const label = document.createElementNS('http://www.w3.org/2000/svg','text');
+    label.setAttribute('x', pad.l - 6); label.setAttribute('y', y + barH/2);
+    label.setAttribute('text-anchor', 'end'); label.setAttribute('fill', 'var(--tx2)');
+    label.setAttribute('font-size', 11); label.textContent = name;
+    svg.appendChild(label);
+    const val = document.createElementNS('http://www.w3.org/2000/svg','text');
+    val.setAttribute('x', pad.l + bw + 4); val.setAttribute('y', y + barH/2);
+    val.setAttribute('fill', 'var(--tx2)'); val.setAttribute('font-size', 10);
+    val.textContent = count + '次';
+    svg.appendChild(val);
+  });
+  const info = document.createElement('div'); info.className = 'vdesc'; info.style.marginTop = '8px';
+  const totalFillers = Object.values(results).reduce((a,b)=>a+b,0);
+  const totalCues = D.blocks.reduce((s,b)=>s+b.cues.length,0);
+  info.innerHTML = `总计 ${totalFillers} 次填充词，占总句数 ${(totalFillers/totalCues*100).toFixed(1)}%。建议剪辑时视情况清理，保持对话流畅。`;
+  card.appendChild(info);
+}
+
+/* 10. 节奏密度分析 */
+function vizDensity(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>对话节奏密度</h3><div class="vdesc">每5分钟区间的句子数量，识别对话节奏快慢变化（低谷 = 可能拖沓，高峰 = 信息密集）</div><div class="vcanvas" id="viz-density"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const w = el.clientWidth || 800, h = 200, pad = {t:20,r:16,b:40,l:48};
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
+  const p1Dur = Math.max(...D.blocks.filter(b=>b.part===1).map(b=>b.end));
+  const totalDur = p1Dur + Math.max(...D.blocks.filter(b=>b.part===2).map(b=>b.end));
+  const binSize = 300;
+  const bins = Math.ceil(totalDur / binSize);
+  const counts = new Array(bins).fill(0);
+  D.blocks.forEach(b => {
+    const offset = b.part === 2 ? p1Dur : 0;
+    b.cues.forEach(c => {
+      const cs = c.s + offset, ce = c.e + offset;
+      const startBin = Math.floor(cs / binSize);
+      const endBin = Math.floor(ce / binSize);
+      for(let bi=startBin; bi<=endBin && bi<bins; bi++){
+        const binStart = bi * binSize, binEnd = (bi+1) * binSize;
+        if(cs < binEnd && ce > binStart) counts[bi]++;
+      }
+    });
+  });
+  const max = Math.max(...counts, 1);
+  const cw = (w - pad.l - pad.r) / bins;
+  counts.forEach((count, i) => {
+    const x = pad.l + i * cw + 0.5;
+    const bh = (count / max) * (h - pad.t - pad.b);
+    const y = pad.t + (h - pad.t - pad.b) - bh;
+    const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    rect.setAttribute('x', x); rect.setAttribute('y', y); rect.setAttribute('width', Math.max(1, cw-1)); rect.setAttribute('height', bh);
+    const color = count < max * 0.3 ? 'var(--tx3)' : (count < max * 0.6 ? 'var(--warn)' : 'var(--ok)');
+    rect.setAttribute('fill', `color-mix(in srgb, ${color} 30%, transparent)`); rect.setAttribute('rx', 1);
+    svg.appendChild(rect);
+  });
+  const midX = pad.l + (p1Dur / binSize) * cw;
+  const line = document.createElementNS('http://www.w3.org/2000/svg','line');
+  line.setAttribute('x1', midX); line.setAttribute('x2', midX); line.setAttribute('y1', pad.t); line.setAttribute('y2', h - pad.b);
+  line.setAttribute('stroke', 'var(--tx3)'); line.setAttribute('stroke-dasharray', '4 3'); line.setAttribute('opacity', 0.6);
+  svg.appendChild(line);
+  for(let i=0; i<=bins; i+=6){
+    const x = pad.l + i * cw;
+    const tx = document.createElementNS('http://www.w3.org/2000/svg','text');
+    tx.setAttribute('x', x); tx.setAttribute('y', h - 10); tx.setAttribute('text-anchor', 'middle');
+    tx.setAttribute('fill', 'var(--tx3)'); tx.setAttribute('font-size', 9); tx.textContent = (i * 5) + 'min';
+    svg.appendChild(tx);
+  }
+  const legend = document.createElement('div'); legend.className = 'vlegend';
+  legend.innerHTML = '<span><i style="background:color-mix(in srgb,var(--ok) 30%,transparent)"></i>高密度</span><span><i style="background:color-mix(in srgb,var(--warn) 30%,transparent)"></i>中密度</span><span><i style="background:color-mix(in srgb,var(--tx3) 30%,transparent)"></i>低密度</span>';
+  card.appendChild(legend);
+}
+
+/* 11. 话题集中度/漂移度 */
+function vizTopicFocus(container){
+  const card = document.createElement('div'); card.className = 'vcard';
+  card.innerHTML = '<h3>话题集中度与漂移</h3><div class="vdesc">每10个连续块的主题一致性指数。100% = 主题稳定，越低 = 话题跳跃越频繁</div><div class="vcanvas" id="viz-focus"></div>';
+  container.appendChild(card);
+  const el = card.querySelector('.vcanvas');
+  const w = el.clientWidth || 800, h = 180, pad = {t:20,r:16,b:40,l:48};
+  const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
+  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
+  const sorted = D.blocks.filter(b => b.kind === 'ok').sort((a,b) => a.part - b.part || a.start - b.start);
+  const windowSize = 10;
+  const focusScores = [];
+  for(let i=0; i<sorted.length - windowSize; i++){
+    const window = sorted.slice(i, i + windowSize);
+    const themes = window.map(b => b.theme);
+    const unique = new Set(themes);
+    const focus = unique.size === 1 ? 100 : (unique.size <= 2 ? 70 : (unique.size <= 3 ? 40 : 20));
+    focusScores.push({idx: i + windowSize/2, focus, themes: Array.from(unique)});
+  }
+  if(focusScores.length === 0) {
+    const empty = document.createElementNS('http://www.w3.org/2000/svg','text');
+    empty.setAttribute('x', w/2); empty.setAttribute('y', h/2); empty.setAttribute('text-anchor', 'middle');
+    empty.setAttribute('fill', 'var(--tx3)'); empty.setAttribute('font-size', 12); empty.textContent = '有效素材块不足';
+    svg.appendChild(empty); return;
+  }
+  const cw = (w - pad.l - pad.r) / focusScores.length;
+  focusScores.forEach((s, i) => {
+    const x = pad.l + i * cw + 0.5;
+    const bh = (s.focus / 100) * (h - pad.t - pad.b);
+    const y = pad.t + (h - pad.t - pad.b) - bh;
+    const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+    rect.setAttribute('x', x); rect.setAttribute('y', y); rect.setAttribute('width', Math.max(1, cw-1)); rect.setAttribute('height', bh);
+    const color = s.focus >= 80 ? 'var(--ok)' : (s.focus >= 50 ? 'var(--warn)' : 'var(--bad)');
+    rect.setAttribute('fill', `color-mix(in srgb, ${color} 35%, transparent)`); rect.setAttribute('rx', 1);
+    svg.appendChild(rect);
+  });
+  const avg = focusScores.reduce((a,s)=>a+s.focus,0) / focusScores.length;
+  const avgY = pad.t + (h - pad.t - pad.b) * (1 - avg/100);
+  const avgLine = document.createElementNS('http://www.w3.org/2000/svg','line');
+  avgLine.setAttribute('x1', pad.l); avgLine.setAttribute('x2', w - pad.r); avgLine.setAttribute('y1', avgY); avgLine.setAttribute('y2', avgY);
+  avgLine.setAttribute('stroke', 'var(--acc)'); avgLine.setAttribute('stroke-dasharray', '6 3'); avgLine.setAttribute('opacity', 0.5);
+  svg.appendChild(avgLine);
+  const avgText = document.createElementNS('http://www.w3.org/2000/svg','text');
+  avgText.setAttribute('x', w - pad.r + 4); avgText.setAttribute('y', avgY + 3); avgText.setAttribute('fill', 'var(--acc)'); avgText.setAttribute('font-size', 9);
+  avgText.textContent = '平均 ' + Math.round(avg) + '%'; svg.appendChild(avgText);
+  const legend = document.createElement('div'); legend.className = 'vlegend';
+  legend.innerHTML = '<span><i style="background:color-mix(in srgb,var(--ok) 35%,transparent)"></i>集中（80-100%）</span><span><i style="background:color-mix(in srgb,var(--warn) 35%,transparent)"></i>漂移（50-79%）</span><span><i style="background:color-mix(in srgb,var(--bad) 35%,transparent)"></i>跳跃（<50%）</span>';
+  card.appendChild(legend);
+}
+
+/* ── 页面初始化 ── */
+document.addEventListener('DOMContentLoaded', () => {
+  renderAll();
+});
+
+</script>
+
+</body>
+</html>
