@@ -25,15 +25,49 @@ def inject_data(template_path, data, output_path):
         f.write(html)
     return output_path
 
-def build(blocks_path, config_path, output_dir, template_dir):
+def build(blocks_path, config_path, output_dir, template_dir, alignment_path=None):
     blocks = load_json(blocks_path)
     config = load_json(config_path) if config_path and os.path.exists(config_path) else {}
+    alignment = load_json(alignment_path) if alignment_path and os.path.exists(alignment_path) else {}
+
+    tracks = {}
+    for t in alignment.get('tracks', []):
+        if not t.get('file'):
+            continue
+        tracks[t['speaker']] = {
+            'file': t['file'],
+            'delta': t.get('delta', 0),
+            'method': t.get('method', 'manual'),
+            'confidence': t.get('confidence'),
+            'parts': {}
+        }
+    # 按段（P1/P2）独立的声轨与偏移，优先于全局值
+    for speaker, pmap in (alignment.get('parts') or {}).items():
+        if not pmap:
+            continue
+        entry = tracks.setdefault(speaker, {'file': None, 'delta': 0, 'method': 'auto', 'confidence': None, 'parts': {}})
+        entry.setdefault('parts', {})
+        for part, info in pmap.items():
+            if not info.get('file'):
+                continue
+            entry['parts'][str(part)] = {
+                'file': info['file'],
+                'delta': info.get('delta', 0),
+                'method': info.get('method', 'auto'),
+                'confidence': info.get('confidence')
+            }
+            if not entry.get('file'):
+                entry['file'] = info['file']
+                entry['delta'] = info.get('delta', 0)
 
     # Merge config into data structure expected by templates
     data = {
         "blocks": blocks.get("blocks", []),
         "themes": blocks.get("themes", {}),
         "audio": blocks.get("audio", {}),
+        "parts": blocks.get("parts", {}),
+        "tracks": tracks,
+        "alignment": alignment,
         "presets": config.get("presets", blocks.get("presets", [])),
         "meta": {
             "podcast_name": config.get("podcast_name", "播客重组台"),
@@ -78,13 +112,14 @@ def main():
     parser.add_argument('--config', '-c', default='config.json', help='config.json path')
     parser.add_argument('--output-dir', '-o', default='.', help='Output directory')
     parser.add_argument('--template-dir', '-t', default=DEFAULT_TEMPLATE_DIR, help='Template directory')
+    parser.add_argument('--alignment', '-a', default=None, help='alignment.json（本地声轨偏移校准）')
     args = parser.parse_args()
 
     if not os.path.exists(args.blocks):
         print(f"Error: blocks.json not found: {args.blocks}", file=sys.stderr)
         sys.exit(1)
 
-    build(args.blocks, args.config, args.output_dir, args.template_dir)
+    build(args.blocks, args.config, args.output_dir, args.template_dir, args.alignment)
 
 if __name__ == '__main__':
     main()

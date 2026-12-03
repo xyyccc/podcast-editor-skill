@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<title>新思播客 · 录制分析</title>
+<title>播客 · 录制分析</title>
 <style>
 /* 字号体系（中文规范）：正文14 · 辅助13 · 说明12（最小） · 标题16 · 数字20
    间距：8px 栅格 · 中文行高 1.6–1.8 · 不加字距 */
@@ -249,9 +249,9 @@ body.player-pulse #nowp{color:var(--tx)}
 
 <header>
   <div class="row">
-    <h1>新思播客 · 录制分析</h1>
+    <h1><span id="podTitle">播客</span> · 录制分析</h1>
     <nav style="display:flex;gap:6px;align-items:center;margin-left:12px">
-      <a href="./重组台.html" style="font-size:13px;color:var(--tx2);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line);transition:all .2s" onmouseover="this.style.color='var(--acc)';this.style.borderColor='var(--acc)'" onmouseout="this.style.color='var(--tx2)';this.style.borderColor='var(--line)'">🔧 重组台</a>
+      <a href="./recom.html" style="font-size:13px;color:var(--tx2);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line);transition:all .2s" onmouseover="this.style.color='var(--acc)';this.style.borderColor='var(--acc)'" onmouseout="this.style.color='var(--tx2)';this.style.borderColor='var(--line)'">🔧 重组台</a>
     </nav>
     <div class="spacer"></div>
     <button class="mini" onclick="renderAll()">⟳ 刷新数据</button>
@@ -355,10 +355,30 @@ function reflowActs(from, delta){
 
 /* ── 渲染 ── */
 function spInfo(sp){
-  if(sp === '陈言') return ['h','陈言'];
-  if(sp === '孙路') return ['g','孙路'];
+  const names = speakerNames();
+  if(names.indexOf(sp) === 0) return ['h', sp];
+  if(names.indexOf(sp) === 1) return ['g', sp];
   return ['x', sp || '·'];
 }
+const SPEAKER_PALETTE = ['var(--host)','var(--guest)','var(--warn)','#a371f7','#58a6ff','#7ee787','#e3b341','#a5d6ff'];
+function speakerNames(){
+  const set = new Set();
+  D.blocks.forEach(b => b.cues.forEach(c => { if(c.sp) set.add(c.sp); }));
+  Object.keys(D.tracks || {}).forEach(sp => set.add(sp));
+  return [...set];
+}
+function speakerColor(sp){
+  const i = speakerNames().indexOf(sp);
+  return i < 0 ? 'var(--tx3)' : SPEAKER_PALETTE[i % SPEAKER_PALETTE.length];
+}
+const presetCount = () => (D.presets || []).length;
+const themeCount = () => Object.keys(D.themes || {}).length;
+const durationLabel = () => (D.meta && D.meta.target_duration) || '60-90分钟';
+const TARGET = (() => {
+  const m = durationLabel().match(/(\d+)\s*[-–~至]\s*(\d+)/);
+  return m ? [Number(m[1]) * 60, Number(m[2]) * 60] : [3600, 5400];
+})();
+const partStart = p => (D.parts && D.parts[p] && D.parts[p].start) || 0;
 function card(k, inRun, idx){
   const b = BK[k]; if(!b) return '';
   const edit = isFree();
@@ -456,13 +476,14 @@ function renderMeter(){
   totEl.textContent = mmss(t);
   const p = curPre();
   document.getElementById('pname').textContent = isFree() ? '当前模式：🧩 自由组合（可编辑）' : (p ? `当前模式：${p.name}（只读参考）` : '');
-  document.getElementById('fill').style.width = Math.min(100, t/5400*100) + '%';
-  document.getElementById('fill').style.background = t < 3600 ? 'var(--warn)' : (t > 5400 ? 'var(--bad)' : 'var(--ok)');
-  meterbox.dataset.band = t < 3600 ? 'short' : (t > 5400 ? 'long' : 'good');
+  const [lo, hi] = TARGET;
+  document.getElementById('fill').style.width = Math.min(100, t/hi*100) + '%';
+  document.getElementById('fill').style.background = t < lo ? 'var(--warn)' : (t > hi ? 'var(--bad)' : 'var(--ok)');
+  meterbox.dataset.band = t < lo ? 'short' : (t > hi ? 'long' : 'good');
   document.getElementById('hint2').innerHTML =
-    t < 3600 ? `<span class="out">还差 ${mmss(3600-t)} 到 1 小时</span>`
-    : t > 5400 ? `<span class="out">超出 1.5 小时 ${mmss(t-5400)}</span>`
-    : `<span class="in">✓ 在 60–90 分钟区间</span>`;
+    t < lo ? `<span class="out">还差 ${mmss(lo-t)} 到 ${Math.round(lo/60)} 分钟</span>`
+    : t > hi ? `<span class="out">超出 ${Math.round(hi/60)} 分钟 ${mmss(t-hi)}</span>`
+    : `<span class="in">✓ 在 ${Math.round(lo/60)}–${Math.round(hi/60)} 分钟区间</span>`;
   if(LAST_TOTAL !== null && LAST_TOTAL !== t){
     meterbox.classList.remove('bump');
     void meterbox.offsetWidth;
@@ -644,7 +665,7 @@ function segs(k){
 }
 function exportCue(){
   const order = curOrder(), acts = curActs();
-  let o = `# 新思播客 · 剪辑清单\n# 方案：${viewName()}\n`;
+  let o = `# ${D.meta.podcast_name} · 剪辑清单\n# 方案：${viewName()}\n`;
   o += `# 成片时长：${mmss(total())}　块数：${order.length}\n`;
   o += `# 音频：1=${D.audio[1]}　2=${D.audio[2]}\n`;
   o += `# 按下表顺序拼接；同一块内的多行是句子级删剪后剩下的片段。\n\n`;
@@ -745,35 +766,32 @@ function vizOverview(container){
 /* 1. 说话人话轮分布（合并P1/P2，P1在前） */
 function vizTurnDistribution(container){
   const card = document.createElement('div'); card.className = 'vcard';
-  card.innerHTML = '<h3>说话人话轮分布</h3><div class="vdesc">全部时间轴上的话轮条带，颜色区分陈言/孙路/杨林/现场 · P1在前，P2接续</div><div class="vcanvas" id="viz-turn"></div>';
+  card.innerHTML = `<h3>说话人话轮分布</h3><div class="vdesc">全部时间轴上的话轮条带，颜色区分${speakerNames().join(' / ')} · P1在前，P2接续</div><div class="vcanvas" id="viz-turn"></div>`;
   container.appendChild(card);
   const el = card.querySelector('.vcanvas');
   const w = el.clientWidth || 800, h = 120, pad = 32;
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox',`0 0 ${w} ${h}`); svg.setAttribute('preserveAspectRatio','none');
   el.appendChild(svg);
-  const colors = {陈言:'var(--host)', 孙路:'var(--guest)', 杨林:'var(--warn)', 现场:'var(--tx3)', '·':'var(--tx3)'};
-  const p1Dur = Math.max(...D.blocks.filter(b=>b.part===1).map(b=>b.end));
-  const totalDur = p1Dur + Math.max(...D.blocks.filter(b=>b.part===2).map(b=>b.end));
+  const totalDur = Math.max(...D.blocks.map(b => b.end));
   const scaleX = (w - pad*2) / totalDur;
   const y = 20, rowH = h - 40;
   [1,2].forEach(part => {
     const blocks = D.blocks.filter(b => b.part === part).sort((a,b)=>a.start-b.start);
-    const offset = part === 2 ? p1Dur : 0;
     blocks.forEach(b => {
       b.cues.forEach(c => {
-        const x = pad + (c.s + offset) * scaleX;
+        const x = pad + c.s * scaleX;
         const cw = Math.max(1, (c.e - c.s) * scaleX);
         const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
         rect.setAttribute('x', x); rect.setAttribute('y', y);
         rect.setAttribute('width', cw); rect.setAttribute('height', rowH - 8);
-        rect.setAttribute('fill', colors[c.sp] || colors['·']);
+        rect.setAttribute('fill', speakerColor(c.sp));
         rect.setAttribute('rx', 1); rect.setAttribute('opacity', 0.85);
         svg.appendChild(rect);
       });
     });
   });
-  const midX = pad + p1Dur * scaleX;
+  const midX = pad + partStart(2) * scaleX;
   const line = document.createElementNS('http://www.w3.org/2000/svg','line');
   line.setAttribute('x1', midX); line.setAttribute('x2', midX);
   line.setAttribute('y1', y); line.setAttribute('y2', y + rowH - 8);
@@ -789,7 +807,7 @@ function vizTurnDistribution(container){
   t2.setAttribute('fill', 'var(--tx3)'); t2.setAttribute('font-size', 10); t2.textContent = 'P2';
   svg.appendChild(t2);
   const legend = document.createElement('div'); legend.className = 'vlegend';
-  Object.entries(colors).forEach(([name, col]) => { if(name === '·') return; legend.innerHTML += `<span><i style="background:${col}"></i>${name}</span>`; });
+  speakerNames().forEach(name => { legend.innerHTML += `<span><i style="background:${speakerColor(name)}"></i>${name}</span>`; });
   card.appendChild(legend);
 }
 
@@ -802,12 +820,10 @@ function vizTimeShare(container){
   const w = el.clientWidth || 800, h = 200, pad = {t:24,r:16,b:40,l:48};
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
-  const colors = {陈言:'var(--host)', 孙路:'var(--guest)', 杨林:'var(--warn)', 现场:'var(--tx3)'};
-  const p1Dur = Math.max(...D.blocks.filter(b=>b.part===1).map(b=>b.end));
-  const totalDur = p1Dur + Math.max(...D.blocks.filter(b=>b.part===2).map(b=>b.end));
+  const totalDur = Math.max(...D.blocks.map(b => b.end));
   const binSize = 600;
   const bins = Math.ceil(totalDur / binSize);
-  const speakers = Object.keys(colors);
+  const speakers = speakerNames();
   const ch = (h - pad.t - pad.b) / speakers.length;
   const cw = (w - pad.l - pad.r) / bins;
   speakers.forEach((sp, si) => {
@@ -817,10 +833,9 @@ function vizTimeShare(container){
       const binEnd = (bi+1) * binSize;
       let dur = 0;
       D.blocks.forEach(b => {
-        const offset = b.part === 2 ? p1Dur : 0;
         b.cues.forEach(c => {
           if(c.sp !== sp) return;
-          const cs = c.s + offset, ce = c.e + offset;
+          const cs = c.s, ce = c.e;
           if(ce <= binStart || cs >= binEnd) return;
           dur += Math.min(ce, binEnd) - Math.max(cs, binStart);
         });
@@ -831,7 +846,7 @@ function vizTimeShare(container){
       rect.setAttribute('y', y + 2);
       rect.setAttribute('width', Math.max(1, cw - 1));
       rect.setAttribute('height', ch - 6);
-      rect.setAttribute('fill', colors[sp]);
+      rect.setAttribute('fill', speakerColor(sp));
       rect.setAttribute('opacity', 0.15 + alpha * 0.85);
       rect.setAttribute('rx', 1);
       svg.appendChild(rect);
@@ -951,7 +966,7 @@ function vizInvalidReasons(container){
 /* 5. 主题分布（合并P1/P2，P1在前） */
 function vizThemeDrift(container){
   const card = document.createElement('div'); card.className = 'vcard';
-  card.innerHTML = '<h3>主题分布与切换</h3><div class="vdesc">全部时间轴上各主题的累积分布，颜色区分12类主题 · P1在前，P2接续</div><div class="vcanvas" id="viz-theme"></div>';
+  card.innerHTML = `<h3>主题分布与切换</h3><div class="vdesc">全部时间轴上各主题的累积分布，颜色区分${themeCount()}类主题 · P1在前，P2接续</div><div class="vcanvas" id="viz-theme"></div>`;
   container.appendChild(card);
   const el = card.querySelector('.vcanvas');
   const w = el.clientWidth || 800, h = 120, pad = 32;
@@ -960,13 +975,11 @@ function vizThemeDrift(container){
   el.appendChild(svg);
   const themeColors = ['#4f9dff','#3fb950','#d29922','#f85149','#a371f7','#58a6ff','#7ee787','#e3b341','#ff7b72','#d2a8ff','#79c0ff','#56d364'];
   const themeList = Object.keys(D.themes);
-  const p1Dur = Math.max(...D.blocks.filter(b=>b.part===1).map(b=>b.end));
-  const totalDur = p1Dur + Math.max(...D.blocks.filter(b=>b.part===2).map(b=>b.end));
+  const totalDur = Math.max(...D.blocks.map(b => b.end));
   const scaleX = (w - pad*2) / totalDur;
   const y = 20, rowH = h - 40;
   let xOff = pad;
   D.blocks.sort((a,b) => a.part - b.part || a.start - b.start).forEach(b => {
-    const offset = b.part === 2 ? p1Dur : 0;
     const bw = Math.max(1, b.dur * scaleX);
     const ti = themeList.indexOf(b.theme);
     const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
@@ -977,7 +990,7 @@ function vizThemeDrift(container){
     svg.appendChild(rect);
     xOff += bw;
   });
-  const midX = pad + p1Dur * scaleX;
+  const midX = pad + partStart(2) * scaleX;
   const line = document.createElementNS('http://www.w3.org/2000/svg','line');
   line.setAttribute('x1', midX); line.setAttribute('x2', midX);
   line.setAttribute('y1', y); line.setAttribute('y2', y + rowH - 6);
@@ -1002,7 +1015,7 @@ function vizThemeDrift(container){
 /* 6. 预设方案冲突矩阵 */
 function vizPresetConflict(container){
   const card = document.createElement('div'); card.className = 'vcard';
-  card.innerHTML = '<h3>预设方案素材冲突矩阵</h3><div class="vdesc">4套方案 × 素材块的使用热力图，颜色深浅代表该块在方案中的星级</div><div class="vcanvas" id="viz-conflict"></div>';
+  card.innerHTML = `<h3>预设方案素材冲突矩阵</h3><div class="vdesc">${presetCount()}套方案 × 素材块的使用热力图，颜色深浅代表该块在方案中的星级</div><div class="vcanvas" id="viz-conflict"></div>`;
   container.appendChild(card);
   const el = card.querySelector('.vcanvas');
   const w = el.clientWidth || 800, h = 260, pad = {t:24,r:16,b:40,l:80};
@@ -1041,7 +1054,7 @@ function vizPresetConflict(container){
 /* 7. 帕累托图 */
 function vizPareto(container){
   const card = document.createElement('div'); card.className = 'vcard';
-  card.innerHTML = '<h3>成片时长帕累托图</h3><div class="vdesc">按块时长排序的累积占比，标注60/90分钟目标线</div><div class="vcanvas" id="viz-pareto"></div>';
+  card.innerHTML = `<h3>成片时长帕累托图</h3><div class="vdesc">按块时长排序的累积占比，标注${durationLabel()}目标线</div><div class="vcanvas" id="viz-pareto"></div>`;
   container.appendChild(card);
   const el = card.querySelector('.vcanvas');
   const w = el.clientWidth || 800, h = 240, pad = {t:20,r:24,b:32,l:48};
@@ -1066,7 +1079,7 @@ function vizPareto(container){
   line.setAttribute('points', pts.join(' ')); line.setAttribute('fill', 'none');
   line.setAttribute('stroke', 'var(--acc)'); line.setAttribute('stroke-width', 2);
   svg.appendChild(line);
-  [3600, 5400].forEach(target => {
+  TARGET.forEach(target => {
     const ratio = target / total; if(ratio > 1) return;
     const y = pad.t + (h - pad.t - pad.b) * (1 - ratio);
     const l = document.createElementNS('http://www.w3.org/2000/svg','line');
@@ -1075,17 +1088,17 @@ function vizPareto(container){
     svg.appendChild(l);
     const t = document.createElementNS('http://www.w3.org/2000/svg','text');
     t.setAttribute('x', w - pad.r + 4); t.setAttribute('y', y + 3); t.setAttribute('fill', 'var(--ok)'); t.setAttribute('font-size', 10);
-    t.textContent = ratio === 3600/total ? '60min' : '90min'; svg.appendChild(t);
+    t.textContent = `${Math.round(target/60)}min`; svg.appendChild(t);
   });
   const legend = document.createElement('div'); legend.className = 'vlegend';
-  legend.innerHTML = '<span><i style="background:color-mix(in srgb,var(--acc) 18%,transparent)"></i>单块时长</span><span><i style="background:var(--acc);width:16px;height:2px;border-radius:0"></i>累积占比</span><span style="color:var(--ok)">── 60min / 90min 目标</span>';
+  legend.innerHTML = `<span><i style="background:color-mix(in srgb,var(--acc) 18%,transparent)"></i>单块时长</span><span><i style="background:var(--acc);width:16px;height:2px;border-radius:0"></i>累积占比</span><span style="color:var(--ok)">── ${TARGET.map(x => Math.round(x/60) + 'min').join(' / ')} 目标</span>`;
   card.appendChild(legend);
 }
 
 /* 8. 跳接点风险 */
 function vizJumpRisk(container){
   const card = document.createElement('div'); card.className = 'vcard';
-  card.innerHTML = '<h3>跳接点衔接风险</h3><div class="vdesc">4套方案中相邻块之间的跳接风险分布（基于 skip 句数量和主题跳跃）</div><div class="vcanvas" id="viz-jump"></div>';
+  card.innerHTML = `<h3>跳接点衔接风险</h3><div class="vdesc">${presetCount()}套方案中相邻块之间的跳接风险分布（基于 skip 句数量和主题跳跃）</div><div class="vcanvas" id="viz-jump"></div>`;
   container.appendChild(card);
   const el = card.querySelector('.vcanvas');
   const w = el.clientWidth || 800, h = 220, pad = {t:16,r:16,b:40,l:80};
@@ -1127,12 +1140,38 @@ function vizJumpRisk(container){
   card.appendChild(legend);
 }
 
-/* 9. 填充词/口头禅分析 */
+/* 9. 填充词/口头禅分析（按说话人拆分 + 筛选） */
+const FILLER_COLORS = ['#a371f7','#58a6ff','#7ee787','#e3b341','#ff7b72','#d2a8ff','#79c0ff','#a5d6ff'];
+function fillerSpeakers(){
+  const set = new Set();
+  D.blocks.forEach(b => b.cues.forEach(c => { if(c.sp) set.add(c.sp); }));
+  return [...set];
+}
 function vizFillerWords(container){
-  const card = document.createElement('div'); card.className = 'vcard';
-  card.innerHTML = '<h3>口头禅与填充词统计</h3><div class="vdesc">剪辑师常关注的口语杂质：高频填充词、口头禅，辅助判断是否需要清理</div><div class="vcanvas" id="viz-filler"></div>';
+  const card = document.createElement('div'); card.className = 'vcard'; card.id = 'filler-card';
+  const selStyle = 'background:var(--panel2);color:var(--tx);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:12px';
+  card.innerHTML = `<h3>口头禅与填充词统计</h3>
+    <div class="vdesc">按说话人拆分的口语杂质统计；下拉框只看某一个人的结果，全部模式下堆叠对比各人占比。</div>
+    <div style="display:flex;gap:10px;align-items:center;flex-wrap:wrap;margin-bottom:10px">
+      <select id="fillerSpeaker" onchange="renderFillerChart()" style="${selStyle}">
+        <option value="__all__">全部说话人（堆叠对比）</option>
+        ${fillerSpeakers().map(s => `<option value="${s}">${s}</option>`).join('')}
+      </select>
+      <span data-legend style="display:flex;gap:10px;flex-wrap:wrap;font-size:11px;color:var(--tx2)"></span>
+    </div>
+    <div class="vcanvas" id="viz-filler"></div>
+    <div class="vdesc" data-info style="margin-top:8px"></div>`;
   container.appendChild(card);
-  const el = card.querySelector('.vcanvas');
+  renderFillerChart();
+}
+function renderFillerChart(){
+  const card = document.getElementById('filler-card'); if(!card) return;
+  const canvas = card.querySelector('.vcanvas'); if(!canvas) return;
+  const sel = document.getElementById('fillerSpeaker');
+  const scope = (sel && sel.value) || '__all__';
+  const speakers = fillerSpeakers();
+  const shown = scope === '__all__' ? speakers : (speakers.includes(scope) ? [scope] : speakers);
+  const colorOf = sp => FILLER_COLORS[speakers.indexOf(sp) % FILLER_COLORS.length];
   const fillers = {
     '嗯/呃/啊': /嗯|呃|啊|哦|唉/g,
     '然后': /然后/g,
@@ -1142,42 +1181,61 @@ function vizFillerWords(container){
     '所以/但是': /所以|但是|不过/g,
     '可能/大概': /可能|大概|也许|差不多/g
   };
-  const results = {};
-  Object.entries(fillers).forEach(([name, regex]) => {
-    let count = 0;
-    D.blocks.forEach(b => b.cues.forEach(c => { count += (c.t.match(regex) || []).length; }));
-    results[name] = count;
-  });
-  const w = el.clientWidth || 600, h = 220, pad = {t:20,r:24,b:40,l:80};
+  const data = {};
+  Object.keys(fillers).forEach(name => { data[name] = {}; shown.forEach(sp => data[name][sp] = 0); });
+  D.blocks.forEach(b => b.cues.forEach(c => {
+    if(!shown.includes(c.sp)) return;
+    Object.entries(fillers).forEach(([name, regex]) => {
+      const n = (c.t.match(regex) || []).length;
+      if(n) data[name][c.sp] = (data[name][c.sp] || 0) + n;
+    });
+  }));
+  const entries = Object.keys(fillers).map(name => {
+    const parts = shown.map(sp => ({sp, n:data[name][sp] || 0, color:colorOf(sp)}));
+    return {name, parts, total:parts.reduce((a,p)=>a+p.n,0)};
+  }).filter(e => e.total > 0).sort((a,b) => b.total - a.total);
+  const max = Math.max(1, ...entries.map(e => e.total));
+  const w = canvas.clientWidth || 600, h = Math.max(200, 40 + entries.length * 30);
+  const pad = {t:12, r:40, b:16, l:80};
+  canvas.innerHTML = '';
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
-  svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
-  const entries = Object.entries(results).sort((a,b)=>b[1]-a[1]);
-  const max = Math.max(...entries.map(e=>e[1]));
-  const barH = (h - pad.t - pad.b) / entries.length;
-  const colors = ['var(--bad)','var(--warn)','#a371f7','#58a6ff','#d2a8ff','#7ee787','#e3b341'];
-  entries.forEach(([name, count], i) => {
-    const y = pad.t + i * barH + 4;
-    const bw = (count / max) * (w - pad.l - pad.r);
-    const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
-    rect.setAttribute('x', pad.l); rect.setAttribute('y', y); rect.setAttribute('width', bw); rect.setAttribute('height', barH - 8);
-    rect.setAttribute('fill', colors[i % colors.length]); rect.setAttribute('rx', 3); rect.setAttribute('opacity', 0.8);
-    svg.appendChild(rect);
+  svg.setAttribute('viewBox', `0 0 ${w} ${h}`);
+  svg.setAttribute('width','100%'); canvas.appendChild(svg);
+  const barH = (h - pad.t - pad.b) / Math.max(1, entries.length);
+  entries.forEach((e, i) => {
+    const y = pad.t + i * barH + 5;
+    let x = pad.l;
+    e.parts.forEach(p => {
+      if(!p.n) return;
+      const bw = (p.n / max) * (w - pad.l - pad.r);
+      const rect = document.createElementNS('http://www.w3.org/2000/svg','rect');
+      rect.setAttribute('x', x); rect.setAttribute('y', y);
+      rect.setAttribute('width', bw); rect.setAttribute('height', barH - 10);
+      rect.setAttribute('fill', p.color); rect.setAttribute('rx', 3); rect.setAttribute('opacity', 0.85);
+      svg.appendChild(rect);
+      x += bw;
+    });
     const label = document.createElementNS('http://www.w3.org/2000/svg','text');
     label.setAttribute('x', pad.l - 6); label.setAttribute('y', y + barH/2);
-    label.setAttribute('text-anchor', 'end'); label.setAttribute('fill', 'var(--tx2)');
-    label.setAttribute('font-size', 11); label.textContent = name;
+    label.setAttribute('text-anchor','end'); label.setAttribute('fill','var(--tx2)');
+    label.setAttribute('font-size', 11); label.textContent = e.name;
     svg.appendChild(label);
     const val = document.createElementNS('http://www.w3.org/2000/svg','text');
-    val.setAttribute('x', pad.l + bw + 4); val.setAttribute('y', y + barH/2);
-    val.setAttribute('fill', 'var(--tx2)'); val.setAttribute('font-size', 10);
-    val.textContent = count + '次';
+    val.setAttribute('x', x + 5); val.setAttribute('y', y + barH/2);
+    val.setAttribute('fill','var(--tx2)'); val.setAttribute('font-size', 10);
+    val.textContent = e.total + '次';
     svg.appendChild(val);
   });
-  const info = document.createElement('div'); info.className = 'vdesc'; info.style.marginTop = '8px';
-  const totalFillers = Object.values(results).reduce((a,b)=>a+b,0);
-  const totalCues = D.blocks.reduce((s,b)=>s+b.cues.length,0);
-  info.innerHTML = `总计 ${totalFillers} 次填充词，占总句数 ${(totalFillers/totalCues*100).toFixed(1)}%。建议剪辑时视情况清理，保持对话流畅。`;
-  card.appendChild(info);
+  const legend = card.querySelector('[data-legend]');
+  const totals = {};
+  shown.forEach(sp => totals[sp] = Object.values(data).reduce((a,d) => a + (d[sp] || 0), 0));
+  if(legend) legend.innerHTML = shown.map(sp =>
+    `<span><i style="display:inline-block;width:8px;height:8px;border-radius:2px;background:${colorOf(sp)};margin-right:4px"></i>${sp} ${totals[sp]}次</span>`
+  ).join('');
+  const totalFillers = Object.values(totals).reduce((a,b) => a+b, 0);
+  const totalCues = D.blocks.reduce((s,b) => s + b.cues.filter(c => shown.includes(c.sp)).length, 0);
+  const info = card.querySelector('[data-info]');
+  if(info) info.innerHTML = `当前范围：${scope === '__all__' ? '全部说话人' : scope} · 总计 ${totalFillers} 次填充词，占 ${totalCues} 句的 ${totalCues ? (totalFillers/totalCues*100).toFixed(1) : '0.0'}%。可切换下拉框单独查看某人。`;
 }
 
 /* 10. 节奏密度分析 */
@@ -1189,15 +1247,13 @@ function vizDensity(container){
   const w = el.clientWidth || 800, h = 200, pad = {t:20,r:16,b:40,l:48};
   const svg = document.createElementNS('http://www.w3.org/2000/svg','svg');
   svg.setAttribute('viewBox',`0 0 ${w} ${h}`); el.appendChild(svg);
-  const p1Dur = Math.max(...D.blocks.filter(b=>b.part===1).map(b=>b.end));
-  const totalDur = p1Dur + Math.max(...D.blocks.filter(b=>b.part===2).map(b=>b.end));
+  const totalDur = Math.max(...D.blocks.map(b => b.end));
   const binSize = 300;
   const bins = Math.ceil(totalDur / binSize);
   const counts = new Array(bins).fill(0);
   D.blocks.forEach(b => {
-    const offset = b.part === 2 ? p1Dur : 0;
     b.cues.forEach(c => {
-      const cs = c.s + offset, ce = c.e + offset;
+      const cs = c.s, ce = c.e;
       const startBin = Math.floor(cs / binSize);
       const endBin = Math.floor(ce / binSize);
       for(let bi=startBin; bi<=endBin && bi<bins; bi++){
@@ -1218,7 +1274,7 @@ function vizDensity(container){
     rect.setAttribute('fill', `color-mix(in srgb, ${color} 30%, transparent)`); rect.setAttribute('rx', 1);
     svg.appendChild(rect);
   });
-  const midX = pad.l + (p1Dur / binSize) * cw;
+  const midX = pad.l + (partStart(2) / binSize) * cw;
   const line = document.createElementNS('http://www.w3.org/2000/svg','line');
   line.setAttribute('x1', midX); line.setAttribute('x2', midX); line.setAttribute('y1', pad.t); line.setAttribute('y2', h - pad.b);
   line.setAttribute('stroke', 'var(--tx3)'); line.setAttribute('stroke-dasharray', '4 3'); line.setAttribute('opacity', 0.6);
@@ -1287,6 +1343,8 @@ function vizTopicFocus(container){
 
 /* ── 页面初始化 ── */
 document.addEventListener('DOMContentLoaded', () => {
+  document.title = `${D.meta.podcast_name || '播客'} · 录制分析`;
+  document.getElementById('podTitle').textContent = D.meta.podcast_name || '播客';
   renderAll();
 });
 

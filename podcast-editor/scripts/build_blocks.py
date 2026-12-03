@@ -20,6 +20,7 @@ def load_json(path):
 
 def auto_split(cues, parts, gap_threshold=3.0, max_block_dur=300, speaker_change_split=True):
     """Split cues into blocks by gap, speaker change, and max duration."""
+    parts = {int(k): v for k, v in parts.items()}
     blocks = []
     current = []
     last_end = 0
@@ -190,10 +191,19 @@ def main():
     if args.part2_file and 2 in audio:
         audio[2] = args.part2_file
 
+    parts_out = {}
+    for p, info in parts.items():
+        p_key = int(p) if isinstance(p, str) and p.isdigit() else p
+        parts_out[str(p_key)] = {
+            'start': info.get('start', 0),
+            'end': info.get('end', 0),
+            'file': info.get('file', f'POD{p_key:05d}.mp3')
+        }
     result = {
         "blocks": blocks,
         "themes": theme_dict,
-        "audio": audio
+        "audio": audio,
+        "parts": parts_out
     }
 
     with open(args.output, 'w', encoding='utf-8') as f:

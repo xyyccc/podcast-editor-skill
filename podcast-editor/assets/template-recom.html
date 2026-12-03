@@ -182,6 +182,11 @@ audio{height:32px;flex:1;max-width:480px}
 .card.playing{border-color:color-mix(in srgb,var(--acc) 56%,var(--line));box-shadow:var(--glow-acc),var(--elev-2)}
 .card.playing .ctitle{color:#fff;text-shadow:0 0 22px color-mix(in srgb,var(--acc) 16%,transparent)}
 .card.playing .ts{color:var(--acc);box-shadow:var(--glow-acc)}
+.card.selected{border-color:color-mix(in srgb,var(--free) 72%,var(--line));box-shadow:0 0 0 2px color-mix(in srgb,var(--free) 20%,transparent),var(--elev-2)}
+.card.selected .ctitle::after{content:'插入点';font-size:10px;font-weight:500;color:var(--free);margin-left:8px;padding:1px 6px;border:1px solid color-mix(in srgb,var(--free) 40%,var(--line));border-radius:999px;vertical-align:middle}
+.card.drop-before{box-shadow:inset 0 3px 0 var(--free),var(--elev-2)}
+.card.drop-after{box-shadow:inset 0 -3px 0 var(--free),var(--elev-2)}
+#runCol.drag-over{background:color-mix(in srgb,var(--free) 5%,transparent)}
 body.player-pulse #player{box-shadow:var(--glow-acc),var(--elev-2)}
 body.player-pulse #player::before{animation:header-scan 1.2s var(--ease) 1}
 body.player-pulse #nowp{color:var(--tx)}
@@ -231,9 +236,9 @@ body.player-pulse #nowp{color:var(--tx)}
 
 <header>
   <div class="row">
-    <h1>新思播客 · 重组台<small id="stat"></small></h1>
+    <h1><span id="podTitle">播客</span> · 重组台<small id="stat"></small></h1>
     <nav style="display:flex;gap:6px;align-items:center;margin-left:12px">
-      <a href="./录制分析.html" style="font-size:13px;color:var(--tx2);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line);transition:all .2s" onmouseover="this.style.color='var(--acc)';this.style.borderColor='var(--acc)'" onmouseout="this.style.color='var(--tx2)';this.style.borderColor='var(--line)'">📊 录制分析</a>
+      <a href="./analysis.html" style="font-size:13px;color:var(--tx2);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line);transition:all .2s" onmouseover="this.style.color='var(--acc)';this.style.borderColor='var(--acc)'" onmouseout="this.style.color='var(--tx2)';this.style.borderColor='var(--line)'">📊 录制分析</a>
     </nav>
     <div class="spacer"></div>
     <div id="meterbox">
@@ -249,6 +254,7 @@ body.player-pulse #nowp{color:var(--tx)}
       onclick="undoFree()">↩ 撤销</button>
   </div>
   <div class="presets" id="presets"></div>
+  <div id="alignbar" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:7px 2px 2px;font-size:12px;color:var(--tx2)"></div>
 </header>
 
 <main>
@@ -278,7 +284,7 @@ body.player-pulse #nowp{color:var(--tx)}
       <button class="mini em" onclick="copyToFree()">以此方案为底稿，进入自由组合</button>
     </div>
     <div class="lockbar" id="freebar" style="display:none;background:color-mix(in srgb,var(--free) 8%,var(--panel))">
-      <span style="color:var(--free)">🧩 自由组合 —— 可拖拽排序、增删块、勾掉单句</span>
+      <span style="color:var(--free)">🧩 自由组合 —— 可把左侧卡片直接拖到右侧指定位置；或点右侧标题选中插入点再点 ＋；也可拖拽排序、删句、移出</span>
       <span class="spacer"></span>
       <button class="mini" onclick="resetFree()">重置为时间顺序</button>
     </div>
@@ -319,6 +325,8 @@ body.player-pulse #nowp{color:var(--tx)}
 const D = __DATA__;
 const BK = Object.fromEntries(D.blocks.map(b => [b.key, b]));
 const LS = 'xinsi-pod-v2';
+const TRACKS = D.tracks || {};
+const MIX = '__mix__', AUTO = '__auto__';
 
 /* 自由组合默认排序：全部有效内容，001 在前、002 在后，按时间 */
 const CHRONO = D.blocks.filter(b => b.star > 0)
@@ -328,6 +336,23 @@ const freeDefault = () => ({order:[...CHRONO], cut:{}, acts:[
   {name:'第二部分（按时间顺序）', n:CHRONO.filter(k => BK[k].part === 2).length}]});
 
 let S = load() || {view:'cert', free:null, off:{}};
+S.track = S.track || AUTO;
+S.sel = S.sel || null;
+S.deltas = S.deltas || {};
+Object.entries(TRACKS).forEach(([sp,t]) => {
+  if(S.deltas[sp] === undefined) S.deltas[sp] = t.delta || 0;
+});
+/* 没有预设方案时直接落到自由组合，避免 curPre() 为空导致整页不渲染 */
+if(!D.presets.length && S.view !== 'free'){
+  S.view = 'free';
+  if(!S.free) S.free = freeDefault();
+  save();
+}
+/* 旧 localStorage 里的视图 ID 可能不在新预设里，落到第一套 */
+if(D.presets.length && S.view !== 'free' && !D.presets.some(p => p.id === S.view)){
+  S.view = D.presets[0].id;
+  save();
+}
 let LAST_TOTAL = null;
 let LAST_VIEW = null;
 let LAST_PLAY = null;
@@ -336,14 +361,64 @@ function save(){ localStorage.setItem(LS, JSON.stringify(S)); }
 
 const isFree = () => S.view === 'free';
 const curPre = () => D.presets.find(p => p.id === S.view);
-function curOrder(){ return isFree() ? S.free.order : curPre().order; }
+function curOrder(){ return isFree() ? S.free.order : (curPre()?.order || []); }
 function curActs(){ return isFree() ? S.free.acts
-  : curPre().acts.map(a => ({name:a.name, n:a.keys.length})); }
+  : (curPre()?.acts.map(a => ({name:a.name, n:a.keys.length})) || []); }
 function curCut(k){ return isFree() ? (S.free.cut[k] || []) : (BK[k].skip || []); }
 
 const mmss = s => (s<0?'-':'') + Math.floor(Math.abs(s)/60) + ':' + String(Math.floor(Math.abs(s)%60)).padStart(2,'0');
 const hms  = s => { const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=(s%60).toFixed(1).padStart(4,'0');
                     return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${x}`; };
+const hmsCal = s => (s < 0 ? '-' : '') + hms(Math.abs(s));
+const partStart = p => (D.parts && D.parts[p] && D.parts[p].start) || 0;
+const TARGET = (() => {
+  const m = String((D.meta && D.meta.target_duration) || '').match(/(\d+)\s*[-–~至]\s*(\d+)/);
+  return m ? [Number(m[1]) * 60, Number(m[2]) * 60] : [3600, 5400];
+})();
+
+/* ── 多轨与偏移校准 ── */
+function blockSp(b){
+  if(!b || !b.cues || !b.cues.length) return null;
+  const d = {};
+  b.cues.forEach(c => { d[c.sp] = (d[c.sp] || 0) + Math.max(0, c.e - c.s); });
+  return Object.keys(d).sort((x,y) => d[y] - d[x])[0] || null;
+}
+function pickTrack(t, part, name){
+  const pi = (t.parts && t.parts[part]) || null;
+  const file = (pi && pi.file) || t.file;
+  const delta = pi && pi.delta !== undefined ? pi.delta
+    : (S.deltas[name] !== undefined ? S.deltas[name] : (t.delta || 0));
+  return {file, delta, label:name+'（本地）', local:true};
+}
+function trackFor(sp, part){
+  if(S.track === MIX) return {file:D.audio[part] || D.audio[1], delta:0, label:'混合音轨', local:false};
+  if(S.track !== AUTO && TRACKS[S.track]) return pickTrack(TRACKS[S.track], part, S.track);
+  if(sp && TRACKS[sp]) return pickTrack(TRACKS[sp], part, sp);
+  return {file:D.audio[part] || D.audio[1], delta:0, label:'混合音轨', local:false};
+}
+function setTrackMode(v){ S.track = v; save(); renderAlignBar(); }
+function setDelta(sp, v){
+  const n = parseFloat(v);
+  if(!isNaN(n)){ S.deltas[sp] = n; save(); }
+  renderAlignBar();
+}
+function renderAlignBar(){
+  const el = document.getElementById('alignbar'); if(!el) return;
+  const names = Object.keys(TRACKS);
+  const sel = 'background:transparent;color:var(--tx2);border:1px solid var(--line);border-radius:6px;padding:3px 6px';
+  let h = `<span>声轨：</span><select onchange="setTrackMode(this.value)" style="${sel}">
+    <option value="${AUTO}" ${S.track===AUTO?'selected':''}>自动（有本地优先，否则混合）</option>
+    <option value="${MIX}" ${S.track===MIX?'selected':''}>仅混合音轨</option>
+    ${names.map(n => `<option value="${n}" ${S.track===n?'selected':''}>${n}（本地全程）</option>`).join('')}
+  </select>`;
+  h += names.length
+    ? `<span style="margin-left:6px">偏移 Δ（参考 = 本地 + Δ）：</span>` +
+      names.map(n => `<label style="display:flex;gap:3px;align-items:center">${n}
+          <input type="number" step="0.1" value="${S.deltas[n] || 0}"
+            onchange="setDelta('${n}',this.value)" style="${sel};width:68px">s</label>`).join('')
+    : `<span style="margin-left:6px">未检测到本地声轨，全部使用混合音轨；提供本地录音并运行 align_audio.py 后重新生成即可。</span>`;
+  el.innerHTML = h;
+}
 
 function bdur(k){
   const b = BK[k]; if(!b) return 0;
@@ -402,8 +477,9 @@ function reflowActs(from, delta){
 
 /* ── 渲染 ── */
 function spInfo(sp){
-  if(sp === '陈言') return ['h','陈言'];
-  if(sp === '孙路') return ['g','孙路'];
+  if(TRACKS[sp]) return ['h', sp];
+  if(sp === '新元' || sp === '陈言') return ['h', sp];
+  if(sp === '小薇' || sp === '孙路') return ['g', sp];
   return ['x', sp || '·'];
 }
 function card(k, inRun, idx){
@@ -418,31 +494,31 @@ function card(k, inRun, idx){
     const [cls, nm] = spInfo(c.sp);
     return `<div class="ln${off.includes(i)?' off':''}${edit && inRun ? ' hasck':''}">
       ${edit && inRun ? `<input type="checkbox" ${off.includes(i)?'':'checked'} onchange="cut('${k}',${i})">` : ''}
-      <span class="ts" onclick="seek(${b.part},${c.s},'${k}')">${mmss(c.s)}</span>
+      <span class="ts" onclick="seek(${b.part},${c.s},'${k}','${c.sp}')">${mmss(c.s - partStart(b.part))}</span>
       <span class="sp ${cls}">${nm}</span><span class="ltxt">${c.t}</span></div>`;
   }).join('');
 
-  return `<div class="card${open}" data-k="${k}" ${inRun && edit ? 'draggable="true"' : ''} id="c-${inRun?'r':'l'}-${k}">
+  return `<div class="card${open}" data-k="${k}" ${edit ? 'draggable="true"' : ''} id="c-${inRun?'r':'l'}-${k}">
     <div class="ch">
       ${inRun && edit ? '<span class="grip">⣿</span>' : ''}
-      <div class="ct" onclick="expand('${k}')" style="cursor:pointer">
+      <div class="ct" onclick="expand('${k}',${inRun && edit ? 'true' : 'false'})" style="cursor:pointer">
         <div class="ctitle">${b.title}</div>
         <div class="cmeta">
           <span class="star">${'★'.repeat(b.star)}</span>
           <span>${mmss(d)}${trimmed}</span>
           <span class="tag">${D.themes[b.theme]||b.theme}</span>
-          <span>P${b.part} ${mmss(b.start)}</span>
+          <span>P${b.part} ${mmss(b.start - partStart(b.part))}</span>
           ${!inRun && used ? '<span class="tag" style="color:var(--ok);border-color:color-mix(in srgb,var(--ok) 28%,var(--line))">已用</span>' : ''}
         </div>
         ${b.note ? `<div class="note">${b.note}</div>` : ''}
       </div>
       <div class="cbtns">
-        <button class="ib" onclick="seek(${b.part},${b.start},'${k}')" title="试听">▶</button>
+        <button class="ib" onclick="seek(${b.part},${b.start},'${k}','${blockSp(b)}')" title="试听">▶</button>
         ${inRun
           ? (edit ? `<button class="ib" onclick="move(${idx},-1)" title="上移">↑</button>
                      <button class="ib" onclick="move(${idx},1)" title="下移">↓</button>
                      <button class="ib rm" onclick="drop(${idx})" title="移出">✕</button>` : '')
-          : (edit ? `<button class="ib" onclick="add('${k}')" title="加到节目单末尾" ${used?'disabled':''}>＋</button>`
+          : (edit ? `<button class="ib" onclick="add('${k}')" title="插入到当前选中块下方（未选中则加末尾）" ${used?'disabled':''}>＋</button>`
                   : `<button class="ib" disabled title="预设方案只读，进入自由组合后可添加">＋</button>`)}
       </div>
     </div>
@@ -468,7 +544,6 @@ function renderRun(){
     h += card(k, true, i);
   });
   el.innerHTML = h;
-  if(isFree()) bindDrag();
 }
 
 function renderLib(){
@@ -503,13 +578,14 @@ function renderMeter(){
   totEl.textContent = mmss(t);
   const p = curPre();
   document.getElementById('pname').textContent = isFree() ? '当前模式：🧩 自由组合（可编辑）' : (p ? `当前模式：${p.name}（只读参考）` : '');
-  document.getElementById('fill').style.width = Math.min(100, t/5400*100) + '%';
-  document.getElementById('fill').style.background = t < 3600 ? 'var(--warn)' : (t > 5400 ? 'var(--bad)' : 'var(--ok)');
-  meterbox.dataset.band = t < 3600 ? 'short' : (t > 5400 ? 'long' : 'good');
+  const [lo, hi] = TARGET;
+  document.getElementById('fill').style.width = Math.min(100, t/hi*100) + '%';
+  document.getElementById('fill').style.background = t < lo ? 'var(--warn)' : (t > hi ? 'var(--bad)' : 'var(--ok)');
+  meterbox.dataset.band = t < lo ? 'short' : (t > hi ? 'long' : 'good');
   document.getElementById('hint2').innerHTML =
-    t < 3600 ? `<span class="out">还差 ${mmss(3600-t)} 到 1 小时</span>`
-    : t > 5400 ? `<span class="out">超出 1.5 小时 ${mmss(t-5400)}</span>`
-    : `<span class="in">✓ 在 60–90 分钟区间</span>`;
+    t < lo ? `<span class="out">还差 ${mmss(lo-t)} 到 ${Math.round(lo/60)} 分钟</span>`
+    : t > hi ? `<span class="out">超出 ${Math.round(hi/60)} 分钟 ${mmss(t-hi)}</span>`
+    : `<span class="in">✓ 在 ${Math.round(lo/60)}–${Math.round(hi/60)} 分钟区间</span>`;
   if(LAST_TOTAL !== null && LAST_TOTAL !== t){
     meterbox.classList.remove('bump');
     void meterbox.offsetWidth;
@@ -557,6 +633,18 @@ function setPlayingCard(key){
   if(!key) return;
   document.querySelectorAll(`[data-k="${key}"]`).forEach(el => el.classList.add('playing'));
 }
+function setSelectedCard(){
+  document.querySelectorAll('#run .card.selected').forEach(el => el.classList.remove('selected'));
+  if(!isFree()) return;
+  const order = curOrder();
+  if(S.sel && !order.includes(S.sel)) S.sel = null;
+  if(!S.sel) return;
+  document.querySelectorAll(`#run [data-k="${S.sel}"]`).forEach(el => el.classList.add('selected'));
+}
+function selectBlock(k){
+  if(!isFree()) return;
+  S.sel = k; save(); setSelectedCard();
+}
 function captureRunRects(){
   const out = {};
   document.querySelectorAll('#run .card').forEach(el => out[el.dataset.k] = el.getBoundingClientRect());
@@ -587,12 +675,15 @@ function animateRunFlip(before){
   });
 }
 function renderAll(prevRects){
-  renderRun(); renderLib(); renderMeter(); animateRunFlip(prevRects); setPlayingCard(LAST_PLAY);
+  renderRun(); renderLib(); bindDrag(); renderMeter(); animateRunFlip(prevRects); setPlayingCard(LAST_PLAY); setSelectedCard();
 }
 
 /* ── 编辑操作（仅自由组合）── */
-function expand(k){ S.off[k] = !S.off[k]; save();
-  document.querySelectorAll(`[data-k="${k}"]`).forEach(e => e.classList.toggle('open', !!S.off[k])); }
+function expand(k, doSelect){
+  if(doSelect) selectBlock(k);
+  S.off[k] = !S.off[k]; save();
+  document.querySelectorAll(`[data-k="${k}"]`).forEach(e => e.classList.toggle('open', !!S.off[k]));
+}
 function toggleAll(v){ curOrder().forEach(k => S.off[k] = !!v); save(); renderRun(); }
 function cut(k,i){
   if(!isFree()) return;
@@ -601,19 +692,34 @@ function cut(k,i){
   if(!a.length) delete S.free.cut[k];
   save(); renderRun(); renderMeter();
 }
-function add(k){
+function insertFromLib(k, at){
   if(!isFree() || S.free.order.includes(k)) return;
   const prev = captureRunRects();
   pulseSection('libCol','sending',720);
   pulseSection('runCol','receiving',820);
-  S.free.order.push(k); reflowActs(S.free.order.length-1, 1);
+  const order = S.free.order;
+  const idx = Math.max(0, Math.min(at === undefined ? order.length : at, order.length));
+  order.splice(idx, 0, k);
+  reflowActs(idx, 1);
+  S.sel = k;
   save(); renderAll(prev);
+  document.getElementById('c-r-' + k)?.scrollIntoView({block:'nearest'});
+}
+function add(k){
+  if(!isFree() || S.free.order.includes(k)) return;
+  const order = S.free.order;
+  const selIdx = (S.sel && order.includes(S.sel)) ? order.indexOf(S.sel) : -1;
+  insertFromLib(k, selIdx >= 0 ? selIdx + 1 : order.length);
 }
 function drop(i){
   if(!isFree()) return;
   const prev = captureRunRects();
-  const k = S.free.order[i]; reflowActs(i,-1);
+  const k = S.free.order[i];
+  const prevKey = i > 0 ? S.free.order[i-1] : null;
+  const nextKey = i + 1 < S.free.order.length ? S.free.order[i+1] : null;
+  reflowActs(i,-1);
   S.free.order.splice(i,1); delete S.free.cut[k];
+  if(S.sel === k) S.sel = prevKey || nextKey || null;
   save(); renderAll(prev);
 }
 function move(i,d){
@@ -622,48 +728,91 @@ function move(i,d){
   if(j < 0 || j >= o.length) return;
   const prev = captureRunRects();
   [o[i], o[j]] = [o[j], o[i]];
+  S.sel = o[j];
   save(); renderAll(prev);
   document.getElementById('c-r-' + o[j])?.scrollIntoView({block:'nearest'});
 }
 
 /* ── 拖拽（仅自由组合）── */
-let dragI = null;
+let dragI = null, dragLibKey = null, dropAt = null;
+function clearDragMarks(){
+  document.querySelectorAll('.card').forEach(x => x.classList.remove('drag','over','drop-before','drop-after'));
+  const runCol = document.getElementById('runCol');
+  if(runCol) runCol.classList.remove('sorting','drag-over');
+}
 function bindDrag(){
   const runCol = document.getElementById('runCol');
+  if(!isFree() || !runCol) return;
+
+  /* 左侧素材：拖到右侧指定位置 */
+  document.querySelectorAll('#libCol .card').forEach(el => {
+    el.ondragstart = e => {
+      dragLibKey = el.dataset.k; dragI = null;
+      e.dataTransfer.effectAllowed = 'copy';
+      if(e.dataTransfer.setData) e.dataTransfer.setData('text/plain', dragLibKey);
+    };
+    el.ondragend = () => { dragLibKey = null; dropAt = null; clearDragMarks(); };
+  });
+
   document.querySelectorAll('#run .card').forEach((el,i) => {
     el.ondragstart = e => {
-      dragI = i;
+      dragI = i; dragLibKey = null;
       runCol.classList.add('sorting');
       el.classList.add('drag');
       e.dataTransfer.effectAllowed = 'move';
     };
-    el.ondragend = () => {
-      dragI = null;
-      runCol.classList.remove('sorting');
-      document.querySelectorAll('.card').forEach(x => x.classList.remove('drag','over'));
+    el.ondragend = () => { dragI = null; dropAt = null; clearDragMarks(); };
+    el.ondragover = e => {
+      e.preventDefault(); e.stopPropagation();
+      const r = el.getBoundingClientRect();
+      const before = e.clientY < r.top + r.height / 2;
+      dropAt = i + (before ? 0 : 1);
+      document.querySelectorAll('#run .card').forEach(x => x.classList.remove('drop-before','drop-after'));
+      el.classList.add(before ? 'drop-before' : 'drop-after');
+      runCol.classList.add('drag-over');
     };
-    el.ondragover  = e => { e.preventDefault(); if(dragI !== null && i !== dragI) el.classList.add('over'); };
-    el.ondragleave = () => el.classList.remove('over');
-    el.ondrop      = e => {
-      e.preventDefault(); el.classList.remove('over');
-      if(dragI === null || dragI === i) return;
+    el.ondragleave = () => el.classList.remove('drop-before','drop-after');
+    el.ondrop = e => {
+      e.preventDefault(); e.stopPropagation();
+      const at = dropAt === null ? i : dropAt;
+      const key = dragLibKey;
+      const from = dragI;
+      dragLibKey = null; dragI = null; dropAt = null;
+      clearDragMarks();
+      if(key){ insertFromLib(key, at); return; }
+      if(from === null || from === at || from + 1 === at) return;
       const prev = captureRunRects();
       const o = S.free.order;
-      const k = o.splice(dragI,1)[0];
-      o.splice(i, 0, k);
+      const moved = o.splice(from, 1)[0];
+      o.splice(from < at ? at - 1 : at, 0, moved);
+      S.sel = moved;
       save(); renderAll(prev);
     };
   });
+
+  /* 右侧空白处不予处理：拖放必须落在具体卡片的上半部或下半部 */
+  runCol.ondragover = e => { e.preventDefault(); };
+  runCol.ondrop = e => {
+    e.preventDefault();
+    dragLibKey = null; dragI = null; dropAt = null;
+    clearDragMarks();
+  };
 }
 
 /* ── 试听 ── */
-function seek(part, t, blockKey){
-  const au = document.getElementById('au'), src = D.audio[part];
+function seek(part, t, blockKey, cueSp){
+  const au = document.getElementById('au');
+  const tr = trackFor(cueSp || (BK[blockKey] ? blockSp(BK[blockKey]) : null), part);
+  const src = tr.file;
+  const pstart = (D.parts && D.parts[part] && D.parts[part].start) || 0;
+  const refT = Math.max(0, t - pstart);
+  const localT = Math.max(0, refT - tr.delta);
   if(!au.src.endsWith(src)){ au.src = src; }
-  au.currentTime = t;
+  au.currentTime = localT;
   au.play().catch(() => { document.getElementById('nowp').textContent =
-    `找不到 ${src} — 请把本文件和两个 mp3 放在同一目录`; });
-  document.getElementById('nowp').textContent = `▶ 第${part}部分 ${mmss(t)}`;
+    `找不到 ${src} — 请把本文件和音频放在同一目录`; });
+  document.getElementById('nowp').textContent =
+    `▶ ${tr.label} ${hms(localT)} ← 参考 ${hms(refT)} · 校准 ${(-tr.delta >= 0 ? '+' : '')}${(-tr.delta).toFixed(1)}s`;
   const key = blockKey || Array.from(document.querySelectorAll(`[data-k]`)).find(el => {
     const bk = BK[el.dataset.k];
     return bk && bk.part === part && bk.start <= t && bk.end >= t;
@@ -678,24 +827,33 @@ function seek(part, t, blockKey){
 }
 
 /* ── 导出 ── */
-function viewName(){ return isFree() ? '自由组合' : curPre().name; }
+function viewName(){ return isFree() ? '自由组合' : (curPre()?.name || '自由组合'); }
 function segs(k){
   const b = BK[k], off = curCut(k);
   const out = []; let cur = null;
   b.cues.forEach((c,i) => {
     if(off.includes(i)){ cur = null; return; }
     if(cur && Math.abs(c.s - cur.e) < 1.2) cur.e = c.e;
-    else { cur = {s:c.s, e:c.e}; out.push(cur); }
+    else { cur = {s:c.s, e:c.e, sp:c.sp}; out.push(cur); }
   });
   return out;
 }
 function exportCue(){
   const order = curOrder(), acts = curActs();
-  let o = `# 新思播客 · 剪辑清单\n# 方案：${viewName()}\n`;
+  const names = Object.keys(TRACKS);
+  let o = `# ${D.meta.podcast_name} · 剪辑清单\n# 方案：${viewName()}\n`;
   o += `# 成片时长：${mmss(total())}　块数：${order.length}\n`;
-  o += `# 音频：1=${D.audio[1]}　2=${D.audio[2]}\n`;
-  o += `# 按下表顺序拼接；同一块内的多行是句子级删剪后剩下的片段。\n\n`;
-  o += `序号\t音频\t入点\t出点\t时长\t标题\n`;
+  o += `# 时间规则：参考时间 = 本地时间 + Δ；本地入点 = 参考入点 - Δ。多段录音时时间码为各段内相对时间。\n`;
+  const trackDesc = n => {
+    const t = TRACKS[n];
+    const ps = Object.entries(t.parts || {});
+    if(ps.length) return ps.map(([p,pi]) => `P${p}=${pi.file} (Δ=${pi.delta}s)`).join('，');
+    return `${t.file} (Δ=${S.deltas[n]||t.delta||0}s)`;
+  };
+  o += `# 本地声轨：${names.length ? names.map(n => `${n}: ${trackDesc(n)}`).join('；') : '未提供，全部使用混合音轨'}\n`;
+  o += `# 混合音轨：1=${D.audio[1]}　2=${D.audio[2] || ''}\n`;
+  o += `# 按下表顺序拼接；有本地录音的片段优先使用本地声轨，否则使用混合音轨。\n\n`;
+  o += `序号\t声轨\t参考入点\t参考出点\t本地入点\t本地出点\t时长\t标题\n`;
   let n = 0, acc = 0, ai = 0, cnt = 0;
   order.forEach((k,i) => {
     while(ai < acts.length && i === cnt){
@@ -703,13 +861,16 @@ function exportCue(){
       if(acts[ai-1].n === 0) continue; else break;
     }
     const b = BK[k];
+    const pstart = (D.parts && D.parts[b.part] && D.parts[b.part].start) || 0;
     segs(k).forEach((s,j) => {
       n++; acc += s.e - s.s;
-      o += `${n}\t${b.part}\t${hms(s.s)}\t${hms(s.e)}\t${mmss(s.e-s.s)}\t${b.title}${j?' (续)':''}\n`;
+      const tr = trackFor(s.sp || blockSp(b), b.part);
+      const refS = s.s - pstart, refE = s.e - pstart;
+      o += `${n}\t${tr.local ? tr.label : '混合音轨'}\t${hms(refS)}\t${hms(refE)}\t${hmsCal(refS - tr.delta)}\t${hmsCal(refE - tr.delta)}\t${mmss(s.e-s.s)}\t${b.title}${j?' (续)':''}\n`;
     });
   });
   o += `\n# 合计 ${n} 段　${mmss(acc)}\n`;
-  show('剪辑清单', o, '制表符分隔，可直接粘进 Excel / Numbers。入出点为源文件绝对时间码（HH:MM:SS.s）。');
+  show('剪辑清单', o, '制表符分隔，可直接粘进 Excel / Numbers。参考列对应腾讯会议混合音轨；本地列已按 Δ 校准。');
 }
 function exportScript(){
   const order = curOrder(), acts = curActs(), p = curPre();
@@ -722,13 +883,14 @@ function exportScript(){
       if(acts[ai-1].n === 0) continue; else break;
     }
     const b = BK[k], off = curCut(k);
-    o += `\n### ${b.title}　\`P${b.part} ${mmss(b.start)}–${mmss(b.end)}\`\n`;
+    const pstart = (D.parts && D.parts[b.part] && D.parts[b.part].start) || 0;
+    o += `\n### ${b.title}　\`P${b.part} ${mmss(b.start - pstart)}–${mmss(b.end - pstart)}\`\n`;
     if(b.note) o += `> ⚠️ ${b.note}\n`;
     o += '\n';
     let last = null;
     b.cues.forEach((c,j) => {
       if(off.includes(j)) return;
-      if(c.sp !== last){ o += `\n**${c.sp}**［P${b.part} ${hms(c.s)}］：`; last = c.sp; }
+      if(c.sp !== last){ o += `\n**${c.sp}**［P${b.part} ${hms(c.s - pstart)}］：`; last = c.sp; }
       o += c.t + '。';
     });
     o += '\n';
@@ -752,7 +914,7 @@ function copyOut(){
 const GUIDE = [
  {k:'这是什么', t:'一次对谈，一个重组台', sel:'#meterbox', p:[
    '素材来自<b>一次完整的对谈录音</b>，只是分成了两个音频文件（P1、P2）：共 <b>2 小时 28 分、3245 句</b>，已按问答关系拆成 <b>160 个卡片</b>，每一句都带原始时间轴。',
-   '圈出的<b>节目时长表</b>会实时统计当前节目单的总长——目标 <b>60–90 分钟</b>，落在区间内会亮绿色 ✓。']},
+   `圈出的<b>节目时长表</b>会实时统计当前节目单的总长——目标 <b>${D.meta.target_duration}</b>，落在区间内会亮绿色 ✓。`]},
  {k:'成片方案', t:'四个现成的剪法，先逛一逛', sel:'#presets', p:[
    '这一排 <b>A–D</b> 是四种不同方向的完整节目单，点开即可切换浏览。它们是<b>只读</b>的参考剪法，不用担心点坏。',
    '每个方案都分好了「幕」，标了每一幕的块数和时长；卡片下方的黄色小字是剪辑提示。']},
@@ -847,9 +1009,12 @@ document.getElementById('fTheme').innerHTML = '<option value="all">全部主题<
 const au0 = document.getElementById('au');
 au0.preload = 'metadata';
 au0.src = D.audio[1];
+document.title = `${D.meta.podcast_name || '播客'} · 重组台`;
+document.getElementById('podTitle').textContent = D.meta.podcast_name || '播客';
+renderAlignBar();
 renderAll();
 requestAnimationFrame(() => document.body.classList.add('ready'));
-if(!localStorage.getItem('xinsi-pod-guide')) openGuide(0);
+/* 默认直接展示内容；需要引导时点右上角「使用说明」按钮 */
 </script>
 </body>
 </html>
