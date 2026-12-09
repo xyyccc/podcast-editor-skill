@@ -61,7 +61,7 @@ python export_transcript.py cues.json -o 审稿稿.md
 python apply_review_marks.py 审稿稿.md cues.json -o review.json
 ```
 
-嘉宾在句首加 `✅必留` / `❌必删`。必删优先；冲突列给用户确认。
+默认让嘉宾在 `[00xx]` 前加数字：`1` = 必留高光句，`0` = 必删避雷句；口水话不标。`export_transcript.py --mark-style emoji` 可切回 ✅/❌ 风格。必删优先；冲突列给用户确认。
 
 ### 阶段 4：生成工作台方案
 
