@@ -51,7 +51,8 @@ def main():
 
     for i, c in enumerate(data['cues'], 1):
         sp = c['sp'].strip('[]')
-        lines.append(f"[{i:04d}] [{sp}] {hms(c['s'])} {c['t']}")
+        text = c['t'].replace('~', '-')  # 避免腾讯文档/MDX 把 ~ 当删除线语法
+        lines.append(f"[{i:04d}] [{sp}] {hms(c['s'])} {text}")
     Path(args.output).write_text('\n'.join(lines) + '\n', encoding='utf-8')
     print(f'wrote {args.output} ({len(data["cues"])} cues, style={args.mark_style})')
 
