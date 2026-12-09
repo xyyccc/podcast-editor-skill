@@ -25,10 +25,11 @@ def inject_data(template_path, data, output_path):
         f.write(html)
     return output_path
 
-def build(blocks_path, config_path, output_dir, template_dir, alignment_path=None):
+def build(blocks_path, config_path, output_dir, template_dir, alignment_path=None, state_path=None):
     blocks = load_json(blocks_path)
     config = load_json(config_path) if config_path and os.path.exists(config_path) else {}
     alignment = load_json(alignment_path) if alignment_path and os.path.exists(alignment_path) else {}
+    initial_state = load_json(state_path) if state_path and os.path.exists(state_path) else None
 
     tracks = {}
     for t in alignment.get('tracks', []):
@@ -68,6 +69,7 @@ def build(blocks_path, config_path, output_dir, template_dir, alignment_path=Non
         "parts": blocks.get("parts", {}),
         "tracks": tracks,
         "alignment": alignment,
+        "initialState": initial_state,
         "presets": config.get("presets", blocks.get("presets", [])),
         "meta": {
             "podcast_name": config.get("podcast_name", "播客重组台"),
@@ -113,13 +115,14 @@ def main():
     parser.add_argument('--output-dir', '-o', default='.', help='Output directory')
     parser.add_argument('--template-dir', '-t', default=DEFAULT_TEMPLATE_DIR, help='Template directory')
     parser.add_argument('--alignment', '-a', default=None, help='alignment.json（本地声轨偏移校准）')
+    parser.add_argument('--state', help='内嵌工作台草稿 JSON（分享包用）')
     args = parser.parse_args()
 
     if not os.path.exists(args.blocks):
         print(f"Error: blocks.json not found: {args.blocks}", file=sys.stderr)
         sys.exit(1)
 
-    build(args.blocks, args.config, args.output_dir, args.template_dir, args.alignment)
+    build(args.blocks, args.config, args.output_dir, args.template_dir, args.alignment, args.state)
 
 if __name__ == '__main__':
     main()

@@ -287,6 +287,8 @@ body.player-pulse #nowp{color:var(--tx)}
       <span style="color:var(--free)">🧩 自由组合 —— 可把左侧卡片直接拖到右侧指定位置；或点右侧标题选中插入点再点 ＋；也可拖拽排序、删句、移出</span>
       <span class="spacer"></span>
       <button class="mini" onclick="resetFree()">重置为时间顺序</button>
+      <button class="mini em" onclick="exportDraft()">导出草稿</button>
+      <label class="mini" style="cursor:pointer">导入草稿<input type="file" accept=".json,application/json" onchange="importDraft(this)" style="display:none"></label>
     </div>
     <div class="scroll" id="run"></div>
   </div>
@@ -325,6 +327,7 @@ body.player-pulse #nowp{color:var(--tx)}
 const D = __DATA__;
 const BK = Object.fromEntries(D.blocks.map(b => [b.key, b]));
 const LS = 'xinsi-pod-v2';
+const INITIAL_STATE = D.initialState || null;
 const TRACKS = D.tracks || {};
 const MIX = '__mix__', AUTO = '__auto__';
 
@@ -335,7 +338,7 @@ const freeDefault = () => ({order:[...CHRONO], cut:{}, acts:[
   {name:'第一部分（按时间顺序）', n:CHRONO.filter(k => BK[k].part === 1).length},
   {name:'第二部分（按时间顺序）', n:CHRONO.filter(k => BK[k].part === 2).length}]});
 
-let S = load() || {view:'cert', free:null, off:{}};
+let S = load() || (INITIAL_STATE ? JSON.parse(JSON.stringify(INITIAL_STATE)) : {view:'cert', free:null, off:{}});
 S.track = S.track || AUTO;
 S.sel = S.sel || null;
 S.deltas = S.deltas || {};
@@ -358,6 +361,27 @@ let LAST_VIEW = null;
 let LAST_PLAY = null;
 function load(){ try{ return JSON.parse(localStorage.getItem(LS)); }catch(e){ return null; } }
 function save(){ localStorage.setItem(LS, JSON.stringify(S)); }
+function exportDraft(){
+  const blob = new Blob([JSON.stringify(S, null, 2)], {type:'application/json'});
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = `${D.meta.podcast_name || '播客'}-工作台草稿.json`;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+}
+function importDraft(input){
+  const f = input.files && input.files[0]; if(!f) return;
+  const r = new FileReader();
+  r.onload = () => {
+    try{
+      const obj = JSON.parse(r.result);
+      if(!obj || !obj.free || !Array.isArray(obj.free.order)) throw new Error('bad draft');
+      localStorage.setItem(LS, JSON.stringify(obj));
+      location.reload();
+    }catch(e){ alert('草稿文件无法识别：' + e.message); }
+  };
+  r.readAsText(f);
+}
 
 const isFree = () => S.view === 'free';
 const curPre = () => D.presets.find(p => p.id === S.view);

@@ -1,40 +1,37 @@
 # 播客重组台 Skill（podcast-editor）
 
-把播客逐字稿（带说话人的 SRT，或 AudioTranscribe 的 `[起,止,说话人]` 逐字稿）变成**可拖拽剪辑的重组台**和**录制分析面板**——两个零依赖的独立 HTML 文件。
+把多人播客/会议录音变成**逐句审稿稿 + 可拖拽剪辑工作台 + 录制分析面板 + 本地多轨成片**。HTML 工具零依赖、双击可用；确定性数据处理全部交给脚本，大体积模板永远不进 LLM 上下文。
 
-这是一个面向 AI 编程助手（Claude Code / 兼容 SKILL.md 规范的 agent）的 skill：AI 负责对话引导和需求判断，确定性数据处理全部交给脚本，**大体积模板永远不进 LLM 上下文**。
+> 完整协作流程见 [podcast-editor/references/sop.md](podcast-editor/references/sop.md)。
 
----
+## 解决什么问题
 
-## 它解决什么问题
+腾讯会议免费版录音被切成多段；参与者各自也有本地单轨，起点不同、有人中途暂停。传统做法是对着波形反复听。这套 SOP 把工作安排成：
 
-录了两三个小时的播客，怎么剪成一期 20–40 分钟的节目？
+**合并会议分段 → 转写确认说话人 → 嘉宾逐句标必留/必删 → AI 按大纲生成方案 → 工作台人工排序 → 本地多轨逐句对齐 → 带尾音和淡入淡出渲染成片。**
 
-1. 用通义听悟或 AudioTranscribe 得到带时间戳、带说话人的逐字稿；
-2. 脚本逐句解析、按间隔和说话人变化聚合成"内容块"，区分有效内容、录制间隙闲聊、场外发言；
-3. AI 与用户确认目标时长、主题方向、受众、规避内容，生成若干套成片方案；
-4. 生成两个 HTML 工具，用户在浏览器里拖拽、试听、勾句、导出——给剪辑师精确到 0.1 秒的时间码清单，给审稿人重排后的逐字稿。
+## 七个阶段
 
-## 两个产物
+| 阶段 | 产物 |
+|---|---|
+| 1 合并腾讯会议分段 | `meeting_full.m4a` + manifest |
+| 2 转写 + 说话人确认 | `podcast.srt` / `cues.json`，审稿稿开头有说话人对照表 |
+| 3 嘉宾审稿 | `审稿稿.md` → `review.json`（必留/必删） |
+| 4 方案生成 | `blocks.json`（带 `must_keep`/`must_delete`）+ `config.json` |
+| 5 工作台排序 | 重组台 / 分析面板 / 剪辑清单 TSV |
+| 6 本地多轨对齐 | `alignment.json`（每人每段一个 Δ） |
+| 7 成片渲染 | 用本地单轨拼成，前后多留 0.15s + 0.03s 淡入淡出 |
 
-### ① 重组台（template-recom.html）
+## 重组台功能
 
-- **预设方案**：任意套只读节目单，按"幕"组织；无预设时自动落到自由组合，不白屏
-- **自由组合**：左侧卡片可直接拖到右侧目标卡片**上半部/下半部**插入；拖到空白处不动作；右侧内部可拖拽排序
-- **选中插入点**：点右侧卡片标题选中（显示"插入点"），左侧「＋」插到它下方；草稿不会被清空
-- **逐句试听**：点任意时间码，播放器跳到对应音频位置；多段录音自动切换文件与段内时间码
-- **本地声轨优先**：谁提供本地录音就优先用谁的，没提供的人回落混合音轨；试听和导出自动减去 Δ 偏移
-- **垫句删剪（skip）**：打乱原始顺序后悬空的承接句默认剪除并以删除线展示，时长与导出自动扣除
-- **实时时长表**：目标区间从 `config.json` 的 `target_duration` 读取，不再写死 60–90 分钟
-- **两种导出**：剪辑清单（TSV，参考入/出点 + 校准后的本地入/出点 + 所用声轨）、重排逐字稿（Markdown）
+- 左侧卡片拖到右侧目标卡片上半部/下半部插入；拖到空白处不动作
+- 点右侧卡片标题选中"插入点"，「＋」插到下方；草稿不丢
+- 右侧拖拽排序、勾句删除、试听、导出 TSV / Markdown
+- 声轨选择：自动 / 仅混合 / 指定本地轨全程；Δ 可微调
+- 无预设时自动落到自由组合，不白屏
+- 可导出/导入草稿 JSON，便于发给别人继续调整
 
-所有编辑自动保存在浏览器 localStorage；深色/浅色主题自适应。
-
-### ② 录制分析（template-analysis.html）
-
-12 个纯前端 SVG 可视化图表：话轮分布、时间占比、无效内容原因、填充词统计、节奏密度、话题集中度等。
-
-节目名、说话人、主题数、方案数、目标时长均从真实数据读取；**填充词统计按说话人堆叠**，可用下拉框只看某一个人；多段录音的时间轴按真实段起点绘制。
+分析面板有 12 个 SVG 图表；填充词统计按说话人堆叠，可下拉筛选。
 
 ## 快速开始
 
@@ -43,69 +40,48 @@ git clone https://github.com/linkc-skills/podcast-editor-skill.git
 cp -R podcast-editor-skill/podcast-editor ~/.claude/skills/
 ```
 
-对 AI 说「播客剪辑」「重组台」「逐字稿重组」「本地录音对齐」等关键词即可触发（完整触发词见 [SKILL.md](podcast-editor/SKILL.md)）。
-
-### 手动跑脚本
+手动跑关键脚本：
 
 ```bash
 cd podcast-editor/scripts
 
-# 1a. 已有 SRT → cues.json（多段录音用 --partN-file 指定文件）
-python3 parse_srt.py podcast.srt -o cues.json \
-  --part1-file POD00001.m4a --part2-file POD00002.m4a
+# 1. 合并会议分段
+python3 merge_meeting_audio.py meeting_parts/*.m4a -o meeting_full.m4a --gap 0
 
-# 1b. 或：AudioTranscribe 逐字稿 → SRT → cues.json
-python3 transcript_to_srt.py 逐字稿.md -o podcast.srt --s0 小薇 --s1 新元 \
-  --offset 5074.95   # 第二段拼接偏移，仅多段时需要
-python3 parse_srt.py podcast.srt -o cues.json --part1-file POD00001.m4a --part2-file POD00002.m4a
+# 2. 转写后解析（确认说话人姓名后再跑）
+python3 parse_srt.py podcast.srt -o cues.json --part1-file meeting_full.m4a
 
-# 2. 句子 → 内容块
-python3 build_blocks.py cues.json -o blocks.json
+# 3. 导出审稿稿，嘉宾标完再回写
+python3 export_transcript.py cues.json -o 审稿稿.md
+python3 apply_review_marks.py 审稿稿.md cues.json -o review.json
 
-# 3.（可选）本地单轨对齐：按说话人长句模板逐段求 Δ
-python3 align_speaker_tracks.py --cues cues.json \
-  --reference 1=POD00001.m4a --reference 2=POD00002.m4a \
-  --track 小薇:1=小薇P1.mp3 --track 小薇:2=小薇P2.mp3 \
-  --track 新元:1=新元P1.mp3 --track 新元:2=新元P2.mp3 \
-  -o alignment.json
+# 4. 生成带审稿标记的内容块
+python3 build_blocks.py cues.json --review review.json -o blocks.json
 
-# 4. 注入模板，生成两个 HTML
+# 5. 本地每段单轨转写后，按文本逐句对齐
+python3 align_local_text.py --cues cues.json --config local_recordings.json -o alignment.json
+
+# 6. 渲染成片（尾音预留 + 淡入淡出）
+python3 render_local_audio.py 剪辑清单.json --alignment alignment.json \
+  --pre-roll 0.15 --post-roll 0.15 --fade 0.03 -o 成片.mp3
+
+# 7. 生成工作台
 python3 build_html.py blocks.json -c config.json -a alignment.json -o ./
 ```
 
-`-a` 可省略；省略时全部用混合音轨。生成的 HTML 和音频文件放同一目录，用系统浏览器打开即可。内置预览面板通常只发 HTML、不发音频，试听请用本地文件或起一个 HTTP 服务。
-
-## 工作流全景
-
-| 阶段 | 执行者 | 内容 |
-|---|---|---|
-| 1. 数据准备 | 用户 + 脚本 | 逐字稿 → SRT → `parse_srt.py` → `build_blocks.py` |
-| 2. 需求确认 | AI 对话（3–4 个问题） | 目标时长 / 主题方向 / 受众 / 规避内容 → `config.json` |
-| 3. 声轨对齐 | 脚本（可选） | `align_speaker_tracks.py` 或 `align_audio.py` → `alignment.json` |
-| 4. 生成工具 | 脚本（零 Token） | `build_html.py` 把数据注入模板 |
-| 5. 迭代 | 用户自助（零 Token） | 浏览器里拖拽微调、导出；改数据或需求后重跑脚本 |
-
-各阶段详见 [references/workflow.md](podcast-editor/references/workflow.md)；通义听悟导出见 [references/tongyi-guide.md](podcast-editor/references/tongyi-guide.md)。
+`-a` / `--review` 都可省略；省略时分别回落到混合音轨 / 无审稿标记。生成的 HTML 和音频放同一目录，用系统浏览器打开即可。
 
 ## 数据契约
 
 | 文件 | 产出者 | 内容 |
 |---|---|---|
-| `cues.json` | `parse_srt.py` | 逐句：起止秒、说话人、文本、`parts` 分段信息 |
-| `blocks.json` | `build_blocks.py` | 内容块：`key / part / start / end / kind / title / theme / star / note / skip[] / cues[] / parts / audio` |
-| `config.json` | AI 需求对话 | 播客名、目标时长、受众、规避清单、`presets[]`（每套 = 幕名 + 块序列） |
-| `alignment.json` | 对齐脚本（可选） | `tracks[]`（全局 Δ）+ `parts`（按段/说话人的 file / delta / method / confidence） |
-
-模板通过 `const D = __DATA__;` 接收数据——**仓库中的模板不含任何节目内容**。
-
-## 省 Token 的设计原则
-
-| 操作 | 谁执行 | 原因 |
-|---|---|---|
-| SRT 解析、分块、对齐、HTML 注入 | Python 脚本 | 确定性文本/音频处理，不需要 LLM |
-| 400KB+ HTML 模板 | 只被脚本读取 | **永远不进 LLM 上下文** |
-| 数据可视化 | 浏览器端 JS | 零 Token |
-| 对话引导、需求分析、方案编排 | LLM | 只保留判断类工作，控制在 3–4 轮 |
+| `meeting_full.manifest.json` | merge 脚本 | 源分段顺序与起点 |
+| `cues.json` | parse_srt.py | 逐句：`idx / s / e / sp / t` |
+| `review.json` | apply_review_marks.py | `keep / delete / by_cue` |
+| `blocks.json` | build_blocks.py | 内容块 + `must_keep / must_delete` |
+| `config.json` | LLM + 大纲 | `presets[]` |
+| `alignment.json` | align_local_text.py | `segments[]`（每人多段）+ `parts[]` + `tracks[]` |
+| 剪辑清单 TSV | 重组台导出 | 参考入/出点、本地入/出点、声轨 |
 
 ## 目录结构
 
@@ -113,29 +89,42 @@ python3 build_html.py blocks.json -c config.json -a alignment.json -o ./
 podcast-editor/
 ├── SKILL.md
 ├── references/
-│   ├── workflow.md
+│   ├── sop.md                     # 协作审稿 + 多轨成片完整 SOP
+│   ├── workflow.md                # 技术工作流与数据契约
 │   └── tongyi-guide.md
 ├── scripts/
-│   ├── transcript_to_srt.py      # AudioTranscribe 逐字稿 → SRT（支持 --offset 拼接）
-│   ├── parse_srt.py              # SRT → cues.json（多段识别）
-│   ├── build_blocks.py           # cues.json → blocks.json（含 parts/audio）
-│   ├── align_audio.py            # 整轨互相关对齐 → alignment.json
-│   ├── align_speaker_tracks.py   # 按说话人长句模板逐段对齐 → alignment.json
-│   └── build_html.py             # 数据 + 模板 → 两个 HTML
+│   ├── merge_meeting_audio.py
+│   ├── transcript_to_srt.py
+│   ├── parse_srt.py
+│   ├── export_transcript.py
+│   ├── apply_review_marks.py
+│   ├── build_blocks.py
+│   ├── build_html.py
+│   ├── align_local_text.py
+│   ├── align_speaker_tracks.py    # 备选：音频长句模板
+│   ├── align_audio.py             # 备选：整轨互相关
+│   └── render_local_audio.py
 └── assets/
     ├── template-recom.html
     └── template-analysis.html
 ```
 
-## 已知限制
+## 省 Token 原则
 
-- 本地单轨需是单人录音；多人混在一起的录音请用整轨互相关或先做声源分离。
-- 音频文件名默认 `POD00001.*` / `POD00002.*`，可用 `--part1-file` / `--part2-file` 覆盖。
-- 模板的试听依赖同目录音频；内置预览服务若只转发 HTML，请用系统浏览器或本地 HTTP 服务打开。
-- 默认分块规则按"时间间隔 3 秒 + 说话人变化 + 最大 300 秒"，碎片化时可调 `--gap` / `--max-dur`。
+- 400KB+ HTML 模板只由脚本读取，永不进 LLM 上下文
+- LLM 只做说话人确认、标注冲突、方案编排
+- 分块、对齐、渲染全部脚本化
 
 ## 依赖
 
-- 基础流水线只用 Python 标准库。
-- 自动对齐需要 `numpy` 与 `imageio-ffmpeg`（或 PATH 中的 `ffmpeg`）：`pip install numpy imageio-ffmpeg`。
-- 没有本地录音时跳过对齐步骤，也能生成完整工作台。
+- 基础流水线：Python 标准库
+- `imageio-ffmpeg`：会议音频合并、渲染
+- `numpy`：备选音频模板对齐
+- `pymediainfo`：素材时长探测
+- 安装：`pip install imageio-ffmpeg numpy pymediainfo`
+
+## 已知限制
+
+- 文本对齐依赖本地录音转写质量；太短或转写错的段落需人工填 Δ
+- 内置预览面板通常只发 HTML、不发音频；试听请用系统浏览器或本地 HTTP 服务
+- 默认分块规则：间隔 3 秒 + 说话人变化 + 最大 300 秒，可调 `--gap` / `--max-dur`

@@ -146,6 +146,7 @@ def main():
     parser.add_argument('--max-dur', type=float, default=300, help='Max block duration')
     parser.add_argument('--part1-file', default='POD00001.mp3', help='Audio file part 1')
     parser.add_argument('--part2-file', default=None, help='Audio file part 2')
+    parser.add_argument('--review', default=None, help='review.json：嘉宾标注的必留/必删句')
     args = parser.parse_args()
 
     if not os.path.exists(args.cues):
@@ -154,6 +155,8 @@ def main():
 
     data = load_json(args.cues)
     cues = data.get('cues', [])
+    for i, c in enumerate(cues, 1):
+        c['idx'] = i
     parts = data.get('parts', {1: {"start": 0, "end": cues[-1]['e'] if cues else 0, "file": args.part1_file}})
 
     print(f"Loaded {len(cues)} cues, {len(parts)} part(s)")
@@ -175,6 +178,23 @@ def main():
         theme_mapping = {"keywords": {}, "default": "general"}
 
     blocks = build_star_ratings(blocks)
+
+    # 嘉宾审稿标注：按 cue 序号把必留/必删写进 blocks.json
+    if args.review and os.path.exists(args.review):
+        review = load_json(args.review)
+        by_cue = review.get('by_cue', {})
+        for b in blocks:
+            n_keep = n_delete = 0
+            for c in b['cues']:
+                mark = by_cue.get(str(c.get('idx')))
+                c['review'] = mark
+                if mark == 'keep':
+                    n_keep += 1
+                elif mark == 'delete':
+                    n_delete += 1
+            b['must_keep'] = n_keep
+            b['must_delete'] = n_delete
+        print(f"Applied review: {len(review.get('keep', []))} keep, {len(review.get('delete', []))} delete")
 
     # Build theme dictionary from blocks
     theme_dict = {}
