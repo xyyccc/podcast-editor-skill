@@ -34,7 +34,7 @@ def srt_time(t):
     return f'{h:02d}:{m:02d}:{s:02d},{ms:03d}'
 
 
-def convert(src, dst, s0, s1, extra, offset=0.0):
+def convert(src, dst, s0, s1, extra, offset=0.0, ignore=None):
     names = {'0': s0, '1': s1}
     names.update(extra or {})
     n = 0
@@ -47,7 +47,7 @@ def convert(src, dst, s0, s1, extra, offset=0.0):
             a = to_sec(m.group(1), m.group(2)) + offset
             b = to_sec(m.group(3), m.group(4)) + offset
             sid, text = m.group(5), m.group(6).strip()
-            if not text:
+            if not text or (ignore and sid in ignore):
                 continue
             n += 1
             sp = names.get(sid, f'说话人{sid}')
@@ -64,13 +64,15 @@ def main():
     p.add_argument('--s1', default='说话人1', help='说话人 1 的名字')
     p.add_argument('--map', default='', help='额外映射，如 "2=场外,3=主持人"')
     p.add_argument('--offset', type=float, default=0.0, help='整体时间偏移秒数，用于拼接多段录音')
+    p.add_argument('--ignore', default='', help='忽略的说话人编号，如 "3"')
     args = p.parse_args()
     extra = {}
     for pair in filter(None, args.map.split(',')):
         if '=' in pair:
             k, v = pair.split('=', 1)
             extra[k.strip()] = v.strip()
-    convert(args.src, args.output, args.s0, args.s1, extra, args.offset)
+    ignore = {x.strip() for x in args.ignore.split(',') if x.strip()}
+    convert(args.src, args.output, args.s0, args.s1, extra, args.offset, ignore)
 
 
 if __name__ == '__main__':
