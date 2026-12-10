@@ -337,7 +337,7 @@ body.player-pulse #nowp{color:var(--tx)}
 <script>
 const D = __DATA__;
 const BK = Object.fromEntries(D.blocks.map(b => [b.key, b]));
-const LS = 'xinsi-pod-v2';
+const LS = 'xinsi-pod-v2-' + String((D.meta && D.meta.podcast_name) || 'default').replace(/\s+/g, '_');
 const INITIAL_STATE = D.initialState || null;
 const TRACKS = D.tracks || {};
 const MIX = '__mix__', AUTO = '__auto__';
@@ -403,7 +403,16 @@ function toggleTop(collapse){
 
 const isFree = () => S.view === 'free';
 const curPre = () => D.presets.find(p => p.id === S.view);
-function curOrder(){ return isFree() ? S.free.order : (curPre()?.order || []); }
+function curOrder(){
+  if(isFree()){
+    if(!S.free) S.free = freeDefault();
+    const raw = Array.isArray(S.free.order) ? S.free.order : [];
+    const valid = raw.filter(k => !!BK[k]);
+    if(raw.length && !valid.length){ S.free = freeDefault(); save(); return S.free.order; }
+    return valid;
+  }
+  return (curPre()?.order || []).filter(k => !!BK[k]);
+}
 function curActs(){ return isFree() ? S.free.acts
   : (curPre()?.acts.map(a => ({name:a.name, n:a.keys.length})) || []); }
 function curCut(k){ return isFree() ? (S.free.cut[k] || []) : (BK[k].skip || []); }
