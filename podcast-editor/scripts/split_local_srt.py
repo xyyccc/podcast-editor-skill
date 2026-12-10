@@ -60,42 +60,56 @@ def split_text_proportional(text, s, e, max_dur, min_dur):
     return out
 
 
-def split_cue(cue, silences, max_dur, min_dur):
+def text_chunks(text, dur, max_dur):
+    """先按标点切文本；估计过长的块再按字数补切。"""
+    parts = [p.strip() for p in re.split(r'(?<=[。！？!?；;，,])', text) if p.strip()]
+    if len(parts) < 2:
+        parts = [text]
+    total = max(1, sum(max(1, len(p)) for p in parts))
+    refined = []
+    for p in parts:
+        est = dur * max(1, len(p)) / total
+        n = max(1, int(est / max_dur) + 1)
+        if n == 1:
+            refined.append(p)
+        else:
+            step = len(p) / n
+            refined += [p[int(i * step):int((i + 1) * step)] for i in range(n)]
+    return refined
+
+
+def split_cue(cue, silences, max_dur, min_dur, snap=0.8):
+    """先切文本再把边界吸附到最近静音，保证文字顺序和音频顺序一致。"""
     s, e, text = cue['s'], cue['e'], cue['t']
     dur = e - s
     if dur <= max_dur:
         return [(s, e, text, cue.get('sp', 0))]
-    cuts = []
-    for a, b in silences:
-        mid = (a + b) / 2
-        if s + min_dur <= mid <= e - min_dur:
-            cuts.append(mid)
-    # 静音切完仍太长的段，再用标点/字数比例补切
-    bounds = [s] + cuts + [e]
+
+    parts = text_chunks(text, dur, max_dur)
+    weights = [max(1, len(p)) for p in parts]
+    total = sum(weights)
+    mids = [(a + b) / 2 for a, b in silences if s + min_dur <= (a + b) / 2 <= e - min_dur]
+
+    bounds, acc = [s], 0
+    for w in weights[:-1]:
+        acc += w
+        target = s + dur * acc / total
+        if mids:
+            near = min(mids, key=lambda m: abs(m - target))
+            if abs(near - target) <= snap and near > bounds[-1] + min_dur:
+                target = near
+        if target <= bounds[-1] + min_dur:
+            target = min(e, bounds[-1] + min_dur)
+        bounds.append(target)
+    bounds.append(e)
+
     out = []
-    for a, b in zip(bounds, bounds[1:]):
-        if b - a <= max_dur:
-            if b - a >= min_dur:
-                # 文本按时间比例粗分给这段
-                ratio = (a - s) / dur
-                ratio2 = (b - s) / dur
-                seg_text = text[int(len(text) * ratio):int(len(text) * ratio2)].strip() or text
-                out.append((a, b, seg_text, cue.get('sp', 0)))
-        else:
-            ratio = (a - s) / dur
-            ratio2 = (b - s) / dur
-            seg_text = text[int(len(text) * ratio):int(len(text) * ratio2)].strip() or text
-            for x, y, t in split_text_proportional(seg_text, a, b, max_dur, min_dur):
-                if y - x >= min_dur:
-                    out.append((x, y, t, cue.get('sp', 0)))
-    # 合并过短尾段
-    merged = []
-    for seg in out:
-        if merged and seg[1] - seg[0] < min_dur:
-            merged[-1] = (merged[-1][0], seg[1], merged[-1][2] + seg[2], merged[-1][3])
-        else:
-            merged.append(seg)
-    return merged
+    for (a, b, p) in zip(bounds, bounds[1:], parts):
+        if b - a >= min_dur:
+            out.append((a, b, p, cue.get('sp', 0)))
+        elif out:
+            out[-1] = (out[-1][0], b, out[-1][2] + p, out[-1][3])
+    return out
 
 
 def main():
