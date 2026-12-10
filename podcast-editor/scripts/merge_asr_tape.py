@@ -67,16 +67,25 @@ def main():
     man = json.loads(Path(args.manifest).read_text(encoding='utf-8'))
     cues = parse_srt(str(Path(args.srt)))
     tcs = parse_transcript(load_text(args.transcript))
-    by_chunk = defaultdict(list)
+    candidates = defaultdict(list)
     for ch in man['chunks']:
         a, b = ch['tape_start'], ch['tape_end']
         for ts, te, txt in tcs:
-            mid = (ts + te) / 2
-            if a - 0.2 <= mid <= b + 0.2:
-                s = max(ch['orig_start'], ch['orig_start'] + ts - a)
-                e = min(ch['orig_end'], ch['orig_start'] + te - a)
-                if e > s:
-                    by_chunk[ch['cue_index']].append((round(s, 3), round(e, 3), txt))
+            ov = min(te, b) - max(ts, a)
+            if ov > 0.15:
+                candidates[ch['cue_index']].append((ov, ch, ts, te, txt))
+    by_chunk = defaultdict(list)
+    for ci, lst in candidates.items():
+        used = set()
+        for ov, ch, ts, te, txt in sorted(lst, key=lambda x: x[0], reverse=True):
+            sig = (ts, te, txt)
+            if sig in used:
+                continue
+            used.add(sig)
+            s = max(ch['orig_start'], ch['orig_start'] + ts - ch['tape_start'])
+            e = min(ch['orig_end'], ch['orig_start'] + te - ch['tape_start'])
+            if e > s:
+                by_chunk[ci].append((round(s, 3), round(e, 3), txt))
 
     out, sources = [], []
     for i, c in enumerate(cues):

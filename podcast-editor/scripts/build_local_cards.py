@@ -181,6 +181,20 @@ def main():
         if not cands:
             cands = collect(3, 3)
         if not cands:
+            # 最后兜底：在所有本地文件里选最近的一块（60 秒内），避免整段丢失
+            for r in alignment.get('segments', []):
+                file_key = str(Path(r['file']).resolve())
+                local_t = ref_t - r.get('delta', 0)
+                for s, e, key in blocks_by_file.get(file_key, []):
+                    dist = max(s - local_t, local_t - e, 0)
+                    if dist > 60:
+                        continue
+                    btxt = norm_text(' '.join(c['t'] for c in blocks_by_key[key]['cues']))
+                    score = 0.0
+                    if q and btxt:
+                        score = difflib.SequenceMatcher(None, q[:120], btxt[:240]).ratio()
+                    cands.append((score - dist * 0.01, -dist, key))
+        if not cands:
             return None, 0.0
         cands.sort(reverse=True)
         return cands[0][2], cands[0][0]
