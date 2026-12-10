@@ -596,7 +596,7 @@ function card(k, inRun, idx){
       </div>
       <div class="cbtns">
         <button class="ib" onclick="locate('${k}',${inRun})" title="定位位置">◎</button>
-        <button class="ib" onclick="seek(${b.part},${b.start},'${k}','${blockSp(b)}',${d.toFixed(3)})" title="试听整块">▶</button>
+        <button class="ib" onclick="seek(${b.part},${b.start},'${k}','${blockSp(b)}',${(b.end-b.start).toFixed(3)})" title="试听整块">▶</button>
         ${inRun
           ? (edit ? `<button class="ib${S.jy[k]?' jyon':''}" onclick="toggleJY('${k}')" title="标记剪映微调">剪</button>
                      <button class="ib" onclick="move(${idx},-1)" title="上移">↑</button>
