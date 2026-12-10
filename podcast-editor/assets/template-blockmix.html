@@ -1,0 +1,206 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>__PODCAST__ · 三轨块工作台</title>
+<style>
+:root{--bg:#0b0f14;--panel:#121820;--panel2:#18212b;--line:#26313d;--tx:#e8edf3;--tx2:#aebac6;--tx3:#7d8b99;--acc:#4cc2ff;--free:#ffb454;--warn:#ff6b6b;--ok:#54d6a0}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(circle at 15% 5%,#1a2634 0,transparent 35%),radial-gradient(circle at 90% 10%,#2b2030 0,transparent 30%),var(--bg);color:var(--tx);font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;font-size:14px}
+header{padding:12px 16px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,#151d27,#111720);display:flex;gap:12px;align-items:center;flex-wrap:wrap}
+h1{font-size:16px;margin:0;font-weight:650}
+h1 small{color:var(--tx3);font-weight:400;margin-left:8px}
+nav{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+button,label.mini{background:#1a2531;color:var(--tx2);border:1px solid var(--line);border-radius:8px;padding:6px 10px;cursor:pointer;font:inherit;font-size:12px}
+button:hover,label.mini:hover{color:var(--tx);border-color:var(--acc)}
+button.em{border-color:var(--acc);color:var(--acc)}
+button.warn{border-color:var(--warn);color:var(--warn)}
+button.on{background:rgba(255,107,107,.12);border-color:var(--warn);color:var(--warn)}
+.spacer{flex:1}
+#meta{color:var(--tx2);font-size:12px}
+main{display:flex;height:calc(100vh - 60px)}
+.col{display:flex;flex-direction:column;overflow:hidden}
+#libCol{width:38%;min-width:320px;border-right:1px solid var(--line)}
+#runCol{flex:1}
+.colhd{padding:10px 14px;border-bottom:1px solid var(--line);display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.colhd h2{font-size:14px;margin:0;color:var(--tx2)}
+input[type=search]{flex:1;min-width:140px;background:#0f151d;border:1px solid var(--line);color:var(--tx);border-radius:8px;padding:7px 10px;font:inherit}
+.scroll{overflow:auto;padding:10px 12px;flex:1}
+.card{background:linear-gradient(180deg,#18212b,#131a23);border:1px solid var(--line);border-left:3px solid var(--tx3);border-radius:12px;margin:0 0 10px;box-shadow:0 6px 18px rgba(0,0,0,.18)}
+.card.jy{border-left-color:var(--warn)}
+.card.ghost{opacity:.45}
+.ch{display:flex;gap:8px;align-items:flex-start;padding:10px 12px}
+.ch .idx{color:var(--tx3);font-variant-numeric:tabular-nums;min-width:34px}
+.title{flex:1;line-height:1.45}
+.meta{font-size:11px;color:var(--tx3);margin-top:4px}
+.acts{display:flex;gap:5px;flex-wrap:wrap;margin-top:6px}
+.tag{font-size:10px;color:var(--tx2);border:1px solid var(--line);border-radius:999px;padding:1px 6px}
+.body{padding:0 12px 10px}
+.lane{border-top:1px dashed var(--line);padding:7px 0}
+.lanehd{display:flex;gap:6px;align-items:center;margin-bottom:4px}
+.lanehd b{font-size:12px;min-width:36px}
+.lanehd button{padding:2px 7px;font-size:11px}
+.cue{display:flex;gap:7px;align-items:flex-start;padding:3px 0;font-size:12px;line-height:1.45}
+.cut{opacity:.35;text-decoration:line-through}
+.cue .ts{color:var(--tx3);font-variant-numeric:tabular-nums;cursor:pointer;min-width:38px}
+.cue .txt{flex:1}
+#now{position:fixed;left:16px;bottom:14px;background:rgba(20,30,40,.95);border:1px solid var(--line);border-radius:10px;padding:8px 12px;color:var(--tx2);font-size:12px;z-index:9}
+.empty{color:var(--tx3);text-align:center;padding:40px 10px}
+</style>
+</head>
+<body>
+<header>
+  <h1>__PODCAST__ <small>三轨块工作台</small></h1>
+  <nav>
+    <button onclick="exportState()">保存草稿</button>
+    <label class="mini">导入草稿<input type="file" accept=".json,application/json" onchange="importState(this)" style="display:none"></label>
+    <button onclick="stopAll()">停止试听</button>
+    <button onclick="clearJY()">清空微调标记</button>
+  </nav>
+  <div class="spacer"></div>
+  <div id="meta"></div>
+</header>
+<main>
+  <div class="col" id="libCol">
+    <div class="colhd"><h2>全部 blocks</h2><input type="search" id="q" placeholder="搜索文本 / 说话人" oninput="renderLib()"></div>
+    <div class="scroll" id="lib"></div>
+  </div>
+  <div class="col" id="runCol">
+    <div class="colhd"><h2>节目单</h2><button onclick="moveSelected(-1)">上移</button><button onclick="moveSelected(1)">下移</button><button onclick="showJY()">查看微调标记</button></div>
+    <div class="scroll" id="run" ondragover="event.preventDefault()"></div>
+  </div>
+</main>
+<div id="now">就绪</div>
+<script>
+const D = __DATA__;
+const INITIAL_STATE = __INITIAL_STATE__;
+const LS = '__LSKEY__';
+const BK = Object.fromEntries(D.blocks.map(b => [b.id, b]));
+const clone = o => JSON.parse(JSON.stringify(o));
+const load = () => { try { return JSON.parse(localStorage.getItem(LS)) || clone(INITIAL_STATE); } catch(e){ return clone(INITIAL_STATE); } };
+let S = load();
+let active = [], timers = [], selected = null;
+const speakers = b => [...new Set(b.cues.map(c => c.sp))];
+const mmss = s => `${Math.floor(s/60)}:${String(Math.floor(s%60)).padStart(2,'0')}`;
+
+function save(){ localStorage.setItem(LS, JSON.stringify(S)); }
+function cueCut(cid){ return !!S.free.cut[cid]; }
+function toggleCut(cid){ if(S.free.cut[cid]) delete S.free.cut[cid]; else S.free.cut[cid]=true; save(); renderRun(); }
+function laneOn(k,sp){ return S.lanes[k] && S.lanes[k][sp] !== false; }
+function toggleLane(k,sp){ S.lanes[k]=S.lanes[k]||{}; S.lanes[k][sp]=!laneOn(k,sp); save(); renderRun(); }
+function soloLane(k,sp){ S.lanes[k]=S.lanes[k]||{}; speakers(BK[k]).forEach(x=>S.lanes[k][x]=(x===sp)); save(); renderRun(); }
+function toggleJY(k){ if(S.jy[k]) delete S.jy[k]; else S.jy[k]=1; save(); renderLib(); renderRun(); }
+function clearJY(){ S.jy={}; save(); renderLib(); renderRun(); }
+function addBlock(k){ if(!S.free.order.includes(k)){ S.free.order.push(k); save(); renderRun(); } }
+function removeBlock(k){ S.free.order=S.free.order.filter(x=>x!==k); save(); renderRun(); }
+function moveSelected(d){
+  if(!selected) return;
+  const i=S.free.order.indexOf(selected);
+  const j=i+d;
+  if(i<0||j<0||j>=S.free.order.length) return;
+  [S.free.order[i],S.free.order[j]]=[S.free.order[j],S.free.order[i]];
+  save(); renderRun();
+}
+function onDragStart(e,k){ e.dataTransfer.setData('text/plain',k); }
+function onDrop(e,k){
+  e.preventDefault(); e.stopPropagation();
+  const src=e.dataTransfer.getData('text/plain');
+  if(!src||src===k) return;
+  S.free.order=S.free.order.filter(x=>x!==src);
+  const i=S.free.order.indexOf(k);
+  S.free.order.splice(i<0?S.free.order.length:i,0,src);
+  save(); renderRun();
+}
+function cueLine(k,c){
+  return `<div class="cue${cueCut(c.id)?' cut':''}">
+    <input type="checkbox" ${cueCut(c.id)?'':'checked'} onchange="toggleCut('${c.id}')">
+    <span class="ts" onclick="playCue('${c.id}')">${mmss(c.s)}</span>
+    <span class="txt">${c.t}</span></div>`;
+}
+function cardHTML(k,i,inRun){
+  const b=BK[k]; if(!b) return '';
+  const sps=speakers(b);
+  const lanes=sps.map(sp=>`<div class="lane">
+    <div class="lanehd"><input type="checkbox" ${laneOn(k,sp)?'checked':''} onchange="toggleLane('${k}','${sp}')">
+      <b>${sp}</b><button onclick="soloLane('${k}','${sp}')">仅听</button></div>
+    ${b.cues.filter(c=>c.sp===sp).map(c=>cueLine(k,c)).join('')}
+  </div>`).join('');
+  return `<div class="card${S.jy[k]?' jy':''}${selected===k?' selected':''}" draggable="true" ondragstart="onDragStart(event,'${k}')" ${inRun?`ondrop="onDrop(event,'${k}')"`:''}>
+    <div class="ch" onclick="selected='${k}';renderRun()">
+      <span class="idx">${inRun?i+1:'·'}</span>
+      <div class="title">${b.title.slice(0,90)}
+        <div class="meta">${mmss(b.dur)} · ${sps.join(' / ')} · ${b.cues.length}句</div>
+        <div class="acts">${sps.map(sp=>`<span class="tag">${sp}</span>`).join('')}</div>
+      </div>
+      <button onclick="event.stopPropagation();playBlock('${k}')">▶</button>
+      <button class="${S.jy[k]?'on':''}" onclick="event.stopPropagation();toggleJY('${k}')">JY</button>
+      ${inRun?`<button onclick="event.stopPropagation();removeBlock('${k}')">移出</button>`:`<button onclick="event.stopPropagation();addBlock('${k}')">＋</button>`}
+    </div>
+    <div class="body">${lanes}</div>
+  </div>`;
+}
+function renderLib(){
+  const q=document.getElementById('q').value.trim();
+  const list=D.blocks.filter(b=>!q||b.title.includes(q)||b.cues.some(c=>c.t.includes(q))||b.cues.some(c=>c.sp.includes(q)));
+  document.getElementById('lib').innerHTML=list.map(b=>cardHTML(b.id,0,false)).join('')||'<div class="empty">没有匹配 block</div>';
+}
+function renderRun(){
+  document.getElementById('run').innerHTML=S.free.order.length?S.free.order.map((k,i)=>cardHTML(k,i,true)).join(''):'<div class="empty">节目单为空，从左侧点 ＋ 加入</div>';
+  document.getElementById('meta').textContent=`blocks ${D.blocks.length} · 节目单 ${S.free.order.length} · JY ${Object.keys(S.jy).length}`;
+}
+function renderAll(){ renderLib(); renderRun(); }
+
+function stopAll(){
+  active.forEach(a=>{ try{a.pause()}catch(e){} }); active=[];
+  timers.forEach(t=>clearTimeout(t)); timers=[];
+  document.getElementById('now').textContent='已停止';
+}
+function scheduleAudio(c,offset){
+  const a=new Audio(c.file); a.currentTime=Math.max(0,c.local_s); a.volume=1; a.preload='auto';
+  active.push(a);
+  const dur=Math.max(0.05,c.local_e-c.local_s);
+  timers.push(setTimeout(()=>{ a.play().catch(()=>document.getElementById('now').textContent='找不到音频：'+c.file); },Math.max(0,offset)*1000));
+  timers.push(setTimeout(()=>{ try{a.pause()}catch(e){} },(Math.max(0,offset)+dur)*1000));
+}
+function playBlock(k){
+  stopAll();
+  const b=BK[k]; if(!b) return;
+  const cues=b.cues.filter(c=>!cueCut(c.id)&&laneOn(k,c.sp));
+  cues.forEach(c=>scheduleAudio(c,c.s));
+  document.getElementById('now').textContent=`▶ ${b.title.slice(0,40)} · ${cues.length}句 · ${speakers(b).filter(sp=>laneOn(k,sp)).join('/')}轨等音量混音`;
+}
+function previewPlan(k){
+  const b=BK[k]; if(!b) return [];
+  return b.cues.filter(c=>!cueCut(c.id)&&laneOn(k,c.sp))
+    .map(c=>({id:c.id,sp:c.sp,file:c.file,offset:c.s,local_s:c.local_s,local_e:c.local_e,dur:c.e-c.s}));
+}
+function playCue(cid){
+  stopAll();
+  let found=null;
+  D.blocks.forEach(b=>{ const c=b.cues.find(x=>x.id===cid); if(c) found=c; });
+  if(!found||cueCut(cid)) return;
+  scheduleAudio(found,0);
+  document.getElementById('now').textContent=`▶ 单句：${found.t.slice(0,40)}`;
+}
+function showJY(){
+  const ks=Object.keys(S.jy);
+  alert(ks.length?ks.map(k=>`${k}｜${BK[k]?BK[k].title.slice(0,50):''}`).join('\n'):'没有 JY 标记');
+}
+function exportState(){
+  save();
+  const blob=new Blob([JSON.stringify(S,null,2)],{type:'application/json'});
+  const a=document.createElement('a'); a.href=URL.createObjectURL(blob);
+  a.download=`${D.meta.podcast_name}-三轨块草稿.json`; a.click();
+  setTimeout(()=>URL.revokeObjectURL(a.href),1000);
+}
+function importState(input){
+  const f=input.files&&input.files[0]; if(!f) return;
+  const r=new FileReader();
+  r.onload=()=>{ try{ const o=JSON.parse(r.result); if(!o||!o.free||!Array.isArray(o.free.order)) throw new Error('bad'); S=o; save(); renderAll(); }catch(e){ alert('草稿无法识别：'+e.message); } };
+  r.readAsText(f);
+}
+renderAll();
+</script>
+</body>
+</html>
