@@ -373,25 +373,47 @@ function scheduleAudio(c,offset){
   timers.push(setTimeout(()=>{ a.play().catch(()=>document.getElementById('now').textContent='找不到音频：'+c.file); },Math.max(0,offset)*1000));
   timers.push(setTimeout(()=>{ try{a.pause()}catch(e){} },(Math.max(0,offset)+dur)*1000));
 }
-function playBlock(k){
-  stopAll();
-  const b=BK[k]; if(!b) return;
-  const cues=b.cues.filter(c=>!cueCut(c.id)&&laneOn(k,c.sp));
-  cues.forEach(c=>scheduleAudio(c,c.s));
-  document.getElementById('now').textContent=`▶ ${b.title.slice(0,40)} · ${cues.length}句 · ${speakers(b).filter(sp=>laneOn(k,sp)).join('/')}轨等音量混音`;
+function fileForSp(b,sp){
+  const c=b.cues.find(x=>x.sp===sp);
+  return c?c.file:(D.tracks[sp]&&D.tracks[sp].file);
+}
+function spanFor(b,c,sp){
+  const file=fileForSp(b,sp);
+  const delta=(D.file_deltas&&D.file_deltas[file])||0;
+  return {file:file, local_s:Math.max(0,b.ref_start+c.s-delta), local_e:Math.max(0.05,b.ref_start+c.e-delta)};
+}
+function planForCue(k,c){
+  const b=BK[k];
+  const overlap=b.cues.filter(x=>!cueCut(x.id)&&laneOn(k,x.sp)&&x.s<c.e&&x.e>c.s);
+  let tracks=[...new Set(overlap.map(x=>x.sp))];
+  if(!tracks.length&&laneOn(k,c.sp)) tracks=[c.sp];
+  return tracks.map(sp=>{
+    const s=spanFor(b,c,sp);
+    return {id:c.id+'|'+sp,sp:c.sp,track:sp,file:s.file,offset:c.s,
+            local_s:s.local_s,local_e:s.local_e,dur:c.e-c.s};
+  });
 }
 function previewPlan(k){
   const b=BK[k]; if(!b) return [];
-  return b.cues.filter(c=>!cueCut(c.id)&&laneOn(k,c.sp))
-    .map(c=>({id:c.id,sp:c.sp,file:c.file,offset:c.s,local_s:c.local_s,local_e:c.local_e,dur:c.e-c.s}));
+  return b.cues.filter(c=>!cueCut(c.id)).flatMap(c=>planForCue(k,c));
+}
+function playBlock(k){
+  stopAll();
+  const b=BK[k]; if(!b) return;
+  const plan=previewPlan(k);
+  plan.forEach(x=>scheduleAudio(x,x.offset));
+  const cues=b.cues.filter(c=>!cueCut(c.id)).length;
+  const enabled=speakers(b).filter(sp=>laneOn(k,sp));
+  document.getElementById('now').textContent=`▶ ${b.title.slice(0,40)} · ${cues}句 × ${enabled.length}轨等音量混音`;
 }
 function playCue(cid){
   stopAll();
-  let found=null;
-  D.blocks.forEach(b=>{ const c=b.cues.find(x=>x.id===cid); if(c) found=c; });
+  let foundBlock=null, found=null;
+  D.blocks.forEach(b=>{ const c=b.cues.find(x=>x.id===cid); if(c){foundBlock=b;found=c;} });
   if(!found||cueCut(cid)) return;
-  scheduleAudio(found,0);
-  document.getElementById('now').textContent=`▶ 单句：${found.t.slice(0,40)}`;
+  const plan=planForCue(foundBlock.id,found).map(x=>({...x,offset:0}));
+  plan.forEach(x=>scheduleAudio(x,0));
+  document.getElementById('now').textContent=`▶ 单句：${found.t.slice(0,40)} · ${plan.length}轨`;
 }
 function showJY(){
   const ks=Object.keys(S.jy);

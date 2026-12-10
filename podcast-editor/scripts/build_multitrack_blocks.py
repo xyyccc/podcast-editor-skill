@@ -58,7 +58,8 @@ def main():
     p.add_argument('--old-state', required=True)
     p.add_argument('--output-dir', required=True)
     p.add_argument('--gap', type=float, default=1.2)
-    p.add_argument('--max-dur', type=float, default=40.0)
+    p.add_argument('--max-dur', type=float, default=1e9,
+                   help='block 最大时长；默认不按时长切，只在三轨都静音时切')
     args = p.parse_args()
 
     base = Path(args.locals_config).resolve().parent
@@ -155,9 +156,14 @@ def main():
 
     state = {'view': 'free', 'free': {'order': order, 'cut': cuts, 'acts': acts},
              'lanes': lanes, 'jy': jy, 'sel': None}
+    file_deltas = {}
+    for c in cues:
+        file_deltas.setdefault(c['file'], c['delta'])
     data = {'meta': {'podcast_name': '野话·三轨块工作台'},
-            'blocks': blocks, 'tracks': {sp: {'file': next(a for s, _, a, _ in load_asr_files(cfg, base) if s == sp)}
-                                        for sp in sorted({c['sp'] for c in cues})}}
+            'blocks': blocks,
+            'file_deltas': file_deltas,
+            'tracks': {sp: {'file': next(a for s, _, a, _ in load_asr_files(cfg, base) if s == sp)}
+                       for sp in sorted({c['sp'] for c in cues})}}
 
     (out_dir / 'blocks_blockmix.json').write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding='utf-8')
     (out_dir / 'state_blockmix_initial.json').write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding='utf-8')

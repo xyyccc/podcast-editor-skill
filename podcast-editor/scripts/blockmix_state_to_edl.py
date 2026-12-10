@@ -45,7 +45,7 @@ def main():
             cues = cl['cues']
             s = b['ref_start'] + min(x['s'] for x in cues)
             e = b['ref_start'] + max(x['e'] for x in cues)
-            active = sorted({x['sp'] for x in cues})
+            active = sorted(({x['sp'] for x in cues} & enabled) or {cues[0]['sp']} & enabled)
             segs.append({'speaker': cues[0]['sp'], 'in': round(s, 3), 'out': round(e, 3),
                          'part': cues[0]['part'], 'key': k,
                          'cue': cues[0]['id'], 'title': ' / '.join(x['t'] for x in cues[:2]),
