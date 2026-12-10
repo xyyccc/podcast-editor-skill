@@ -75,6 +75,7 @@ LLM 按用户给的大纲生成 `config.json` 的 presets：
 - 含 `must_delete` 的 block 默认不进任何方案
 - 含 `must_keep` 的 block 至少进一套方案
 - 大纲决定幕名与幕顺序
+- `acts[]` 每幕写 `{"name":"幕名","keys":["块key",...]}`；模板按 `keys.length` 计幕长，写成 `n` 会导致工作台报错。每套预设需唯一 `id`；`presets: []` 会落到自由组合
 
 ### 阶段 5：工作台人工排序
 
