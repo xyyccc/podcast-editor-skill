@@ -487,8 +487,7 @@ function renderAlignBar(){
 function bdur(k){
   const b = BK[k]; if(!b) return 0;
   const off = curCut(k);
-  if(!off.length) return b.dur;
-  return b.cues.reduce((t,c,i) => t + (off.includes(i) ? 0 : (c.e - c.s)), 0);
+  return b.cues.reduce((t,c,i) => t + (off.includes(i) ? 0 : Math.max(0, c.e - c.s)), 0);
 }
 const total = () => curOrder().reduce((t,k) => t + bdur(k), 0);
 
@@ -708,11 +707,10 @@ function renderMeter(){
   if(fb && S.free) fb.querySelector('.fd').textContent =
     mmss(S.free.order.reduce((x,k) => x + bdur0(k), 0));
 }
-function bdur0(k){  // 自由组合按钮上的时长（含其删剪）
+function bdur0(k){  // 自由组合按钮上的时长（只算未删的语音片段）
   const b = BK[k]; if(!b) return 0;
   const off = (S.free && S.free.cut[k]) || [];
-  if(!off.length) return b.dur;
-  return b.cues.reduce((t,c,i) => t + (off.includes(i) ? 0 : (c.e - c.s)), 0);
+  return b.cues.reduce((t,c,i) => t + (off.includes(i) ? 0 : Math.max(0, c.e - c.s)), 0);
 }
 function prefersReducedMotion(){
   return window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
