@@ -95,13 +95,15 @@ python split_local_srt.py audio.mp3 input.srt -o input-fine.srt \
 # local_recordings.json 中的 srt 改指向 *-fine.srt
 python build_local_cards.py --locals-config local_recordings.json \
   --edl edl.json --alignment alignment_parts.json --state draft.json \
-  --review review_local.json \
+  --review review_local.json --gap 1.2 --ignore-ref-before 120 \
   --output-dir . --podcast-name "野话本地逐句"
 python build_html.py blocks_local_cards.json -c config_local_cards.json \
   -a alignment_local_cards.json --state draft_local_cards.json -o ./
 ```
 
 卡片时间就是对应本地文件内时间，delta=0；不要再用会议参考时间加工。本地 SRT 中每个人说的每一句都要生成一张卡片，时间重叠也照常出现在左侧；不要按说话人标签去重或过滤。
+
+草稿映射不要使用会议 ASR 的 `speaker` 字段：它会把插话/开头闲聊归错人，导致映射到错误的本地轨并出现空卡。`build_local_cards.py` 按参考时间在所有本地文件中找候选块，再用文本相似度选择真正说这句话的本地块；`--ignore-ref-before 120` 跳过会议开头的测试/闲聊转写。
 
 下一次审稿必须基于**本地卡片转成的审稿稿**标注 1/0，再作为 `--review` 传回，高光/避雷 tag 才会准确挂到本地卡片上。会议混音转写上的旧标注不能直接当本地卡片标注用。
 

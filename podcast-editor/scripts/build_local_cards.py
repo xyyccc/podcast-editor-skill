@@ -12,13 +12,19 @@ Usage:
     --review review_local.json --output-dir . --podcast-name "野话本地逐句"
 """
 import argparse
+import difflib
 import json
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from parse_srt import parse_srt
 from build_blocks import auto_split
+
+
+def norm_text(t):
+    return re.sub(r'[\s,，。！？!?、；;：:…\-—~～"“”\'‘’()（）\[\]]', '', str(t).lower())
 
 
 def main():
@@ -34,6 +40,8 @@ def main():
                    help='基于本地卡片做出的 review.json；支持 keep/delete 全局句序或 keep_blocks/delete_blocks')
     p.add_argument('--gap', type=float, default=1.2)
     p.add_argument('--max-dur', type=float, default=300.0)
+    p.add_argument('--ignore-ref-before', type=float, default=120.0,
+                   help='忽略会议参考时间前 N 秒的转写（开场测试/闲聊）')
     args = p.parse_args()
 
     out = Path(args.output_dir).resolve()
@@ -110,35 +118,46 @@ def main():
             if b['key'] in delete_blocks or v == 0:
                 b['must_delete'] = 1
 
-    def region_for(sp, ref_t):
-        cands = [s for s in alignment.get('segments', [])
-                 if s['speaker'] == sp and s['ref_start'] <= ref_t <= s['ref_end']]
-        return max(cands, key=lambda x: x.get('confidence', 0)) if cands else None
+    blocks_by_key = {b['key']: b for b in blocks}
 
-    def card_for(sp, ref_t):
-        r = region_for(sp, ref_t)
-        if not r:
+    def card_for_text(ref_t, title):
+        """不依赖会议 ASR 的说话人；在所有本地文件的同时间段里按文本相似度选块。"""
+        q = norm_text(title)
+        cands = []
+        for r in alignment.get('segments', []):
+            if not (r['ref_start'] <= ref_t <= r['ref_end']):
+                continue
+            file_key = str(Path(r['file']).resolve())
+            local_t = ref_t - r.get('delta', 0)
+            for s, e, key in blocks_by_file.get(file_key, []):
+                if not (s - 0.6 <= local_t <= e + 0.6):
+                    continue
+                btxt = norm_text(' '.join(c['t'] for c in blocks_by_key[key]['cues']))
+                score = 0.0
+                if q and btxt:
+                    score = difflib.SequenceMatcher(None, q[:120], btxt[:240]).ratio()
+                    if q[:8] in btxt or btxt[:8] in q:
+                        score += 0.35
+                cands.append((score, -abs(local_t - s), key))
+        if not cands:
             return None
-        file_key = str(Path(r['file']).resolve())
-        opts = blocks_by_file.get(file_key, [])
-        local_t = ref_t - r.get('delta', 0)
-        for s, e, key in opts:
-            if s - 0.25 <= local_t <= e + 0.25:
-                return key
-        return min(opts, key=lambda x: abs(x[0] - local_t))[2] if opts else None
+        cands.sort(reverse=True)
+        return cands[0][2]
 
     acts_in = draft.get('free', {}).get('acts', [])
     act_counts = [0] * max(1, len(acts_in))
     act_i, seen_blocks, last_key = 0, 0, None
     order, act_of_key = [], {}
     for seg in edl:
+        if seg['in'] < args.ignore_ref_before:
+            continue
         k = seg.get('key')
         if k != last_key:
             while act_i < len(acts_in) and seen_blocks >= sum(a['n'] for a in acts_in[:act_i + 1]):
                 act_i += 1
             seen_blocks += 1
             last_key = k
-        ck = card_for(seg['speaker'], seg['in'])
+        ck = card_for_text(seg['in'], seg.get('title', ''))
         if ck:
             if ck not in act_of_key:
                 order.append(ck)
