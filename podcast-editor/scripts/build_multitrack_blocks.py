@@ -120,13 +120,22 @@ def main():
             order.append(bid)
             act_index[bid] = 0
     by_id = {b['id']: b for b in blocks}
-    cuts = {}
-    for old_key, idxs in old_state.get('free', {}).get('cut', {}).items():
-        bid = key_to_block.get(old_key)
-        if not bid or bid not in by_id:
+    old_by_key = {b['key']: b for b in old_blocks}
+    old_cuts = old_state.get('free', {}).get('cut', {})
+    allowed = set()
+    for old_key in old_order:
+        ob = old_by_key.get(old_key)
+        if not ob:
             continue
-        for c in by_id[bid]['cues']:
-            if c['source_key'] == old_key and c['source_index'] in idxs:
+        removed = set(old_cuts.get(old_key, []))
+        for i in range(len(ob['cues'])):
+            if i not in removed:
+                allowed.add((old_key, i))
+    cuts = {}
+    for b in blocks:
+        for c in b['cues']:
+            src = (c['source_key'], c['source_index'])
+            if src not in allowed:
                 cuts[c['id']] = True
     jy = {}
     for old_key in old_state.get('jy', {}):
