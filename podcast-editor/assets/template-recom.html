@@ -56,6 +56,10 @@ body.ready #player{animation:stage-rise .58s var(--ease) both .18s}
 header{background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 92%,transparent),var(--panel));border-bottom:1px solid var(--line);padding:12px 16px;flex:none;position:relative;overflow:hidden;box-shadow:var(--elev-1)}
 header::after{content:"";position:absolute;inset:auto -20% 0 auto;width:42%;height:1px;background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--acc) 50%,transparent),transparent);animation:header-scan 14s linear infinite}
 .row{display:flex;align-items:center;gap:12px;flex-wrap:wrap;position:relative;z-index:1}
+.headtools{display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end}
+.tool-sep{width:1px;height:20px;background:var(--line);margin:0 3px;flex:none}
+.headlink{font-size:13px;color:var(--tx2);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line);transition:all .2s}
+.headlink:hover{color:var(--acc);border-color:var(--acc)}
 h1{font-size:16px;font-weight:600}
 h1 small{color:var(--tx3);font-weight:400;font-size:13px;margin-left:8px}
 .presets{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px;align-items:stretch;position:relative;z-index:1}
@@ -249,25 +253,25 @@ body.player-pulse #nowp{color:var(--tx)}
 <header>
   <div class="row">
     <h1><span id="podTitle">播客</span> · 重组台<small id="stat"></small></h1>
-    <nav style="display:flex;gap:6px;align-items:center;margin-left:12px">
-      <button class="mini" onclick="resetFree()" title="重置为时间顺序">重置</button>
-      <label class="mini" style="cursor:pointer" title="导入工作台草稿">导入草稿<input type="file" accept=".json,application/json" onchange="importDraft(this)" style="display:none"></label>
-      <a href="./analysis.html" style="font-size:13px;color:var(--tx2);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line);transition:all .2s" onmouseover="this.style.color='var(--acc)';this.style.borderColor='var(--acc)'" onmouseout="this.style.color='var(--tx2)';this.style.borderColor='var(--line)'">📊 录制分析</a>
-    </nav>
+    <a class="headlink" href="./analysis.html">📊 录制分析</a>
     <div class="spacer"></div>
+    <div class="headtools">
+      <button class="mini" id="undo" style="display:none;color:var(--warn);border-color:var(--warn)" onclick="undoFree()">↩ 撤销</button>
+      <button class="mini" onclick="resetFree()" title="重置为时间顺序">重置</button>
+      <span class="tool-sep"></span>
+      <label class="mini" style="cursor:pointer" title="导入工作台草稿">导入草稿<input type="file" accept=".json,application/json" onchange="importDraft(this)" style="display:none"></label>
+      <button class="mini em" onclick="saveDraft()" title="保存并导出工作台草稿">💾 保存草稿</button>
+      <span class="tool-sep"></span>
+      <button class="mini" onclick="exportCue()">导出剪辑清单</button>
+      <button class="mini" onclick="exportScript()">导出逐字稿</button>
+      <span class="tool-sep"></span>
+      <button class="mini" onclick="openGuide(0)">✦ 使用说明</button>
+      <button class="mini" onclick="toggleTop(1)">收起顶部</button>
+    </div>
     <div id="meterbox">
       <div class="meter">节目时长 <b id="tot">0:00</b> <span id="hint2"></span></div>
       <div class="bar"><i id="fill"></i><u style="left:66.7%"></u><u style="left:100%"></u></div>
     </div>
-    <button class="mini" onclick="openGuide(0)">✦ 使用说明</button>
-    <button class="mini em" onclick="saveDraft()">💾 保存草稿</button>
-    <button class="mini" onclick="toggleTop(1)">收起顶部</button>
-    <span id="exportBtns" style="display:flex;gap:8px">
-      <button class="mini" onclick="exportCue()">导出剪辑清单</button>
-      <button class="mini" onclick="exportScript()">导出逐字稿</button>
-    </span>
-    <button class="mini" id="undo" style="display:none;color:var(--warn);border-color:var(--warn)"
-      onclick="undoFree()">↩ 撤销</button>
   </div>
   <div class="presets" id="presets"></div>
   <div id="alignbar" style="display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:7px 2px 2px;font-size:12px;color:var(--tx2)"></div>
