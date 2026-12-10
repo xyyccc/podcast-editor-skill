@@ -36,17 +36,19 @@ def main():
         elig.sort(key=lambda c: c['s'])
         clusters = []
         for c in elig:
-            if clusters and c['s'] <= clusters[-1][-1]['e'] + 0.05:
-                clusters[-1].append(c)
+            if clusters and c['s'] <= clusters[-1]['end'] + 0.05:
+                clusters[-1]['cues'].append(c)
+                clusters[-1]['end'] = max(clusters[-1]['end'], c['e'])
             else:
-                clusters.append([c])
+                clusters.append({'cues': [c], 'end': c['e']})
         for cl in clusters:
-            s = b['ref_start'] + min(x['s'] for x in cl)
-            e = b['ref_start'] + max(x['e'] for x in cl)
-            active = sorted({x['sp'] for x in cl})
-            segs.append({'speaker': cl[0]['sp'], 'in': round(s, 3), 'out': round(e, 3),
-                         'part': cl[0]['part'], 'key': k,
-                         'cue': cl[0]['id'], 'title': ' / '.join(x['t'] for x in cl[:2]),
+            cues = cl['cues']
+            s = b['ref_start'] + min(x['s'] for x in cues)
+            e = b['ref_start'] + max(x['e'] for x in cues)
+            active = sorted({x['sp'] for x in cues})
+            segs.append({'speaker': cues[0]['sp'], 'in': round(s, 3), 'out': round(e, 3),
+                         'part': cues[0]['part'], 'key': k,
+                         'cue': cues[0]['id'], 'title': ' / '.join(x['t'] for x in cues[:2]),
                          'speakers': active})
     Path(args.output).write_text(json.dumps({'segments': segs}, ensure_ascii=False, indent=2), encoding='utf-8')
     Path(args.jy_report).write_text(json.dumps(jy, ensure_ascii=False, indent=2), encoding='utf-8')
