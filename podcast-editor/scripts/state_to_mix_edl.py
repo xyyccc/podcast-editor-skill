@@ -11,6 +11,8 @@ import argparse
 import json
 from pathlib import Path
 
+from draft_preprocess import collect_selected
+
 
 def main():
     p = argparse.ArgumentParser()
@@ -18,25 +20,13 @@ def main():
     p.add_argument('--blocks', required=True)
     p.add_argument('--output', required=True)
     p.add_argument('--report', required=True)
+    p.add_argument('--merge-gap', type=float, default=0.1,
+                   help='同音轨相邻句间隔≤该秒数时合并，默认0.1；设为负数可关闭')
     args = p.parse_args()
 
     state = json.loads(Path(args.state).read_text(encoding='utf-8'))
-    bmap = {b['key']: b for b in json.loads(Path(args.blocks).read_text(encoding='utf-8'))['blocks']}
-    selected = []
-    for k in state.get('free', {}).get('order', []):
-        b = bmap.get(k)
-        if not b:
-            continue
-        delta = b.get('ref_start', b['start']) - b['start']
-        if delta > 1e8:
-            delta = 0
-        off = set(state.get('free', {}).get('cut', {}).get(k, []))
-        for i, c in enumerate(b['cues']):
-            if i in off:
-                continue
-            selected.append({'key': k, 'idx': i, 'sp': b['theme'], 'part': b['part'],
-                             'in': c['s'] + delta, 'out': c['e'] + delta,
-                             'title': c['t'], 'block_title': b['title']})
+    blocks = json.loads(Path(args.blocks).read_text(encoding='utf-8'))
+    selected, merge_stats = collect_selected(state, blocks, gap=args.merge_gap)
 
     segs, groups = [], []
     cur = None
@@ -72,7 +62,11 @@ def main():
 
     Path(args.output).write_text(json.dumps({'segments': segs}, ensure_ascii=False, indent=2), encoding='utf-8')
     Path(args.report).write_text(json.dumps(
-        {'selected_cues': len(selected), 'segments': len(segs),
+        {'selected_cues': merge_stats['selected_cues'],
+         'after_same_track_merge': merge_stats['after_merge'],
+         'merged_pairs': merge_stats['merged_pairs'],
+         'merge_gap': merge_stats['gap_threshold'],
+         'segments': len(segs),
          'mixed_segments': sum(1 for s in segs if len(s['speakers']) > 1),
          'span': sum(s['out'] - s['in'] for s in segs)},
         ensure_ascii=False, indent=2), encoding='utf-8')

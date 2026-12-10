@@ -154,6 +154,20 @@ python render_local_audio.py 剪辑清单.json \
 
 可选 `--gains loudness_gains.json` 统一各段音量。
 
+**拿到工作台草稿后的预处理（必做）**：同一音轨上相邻且间隔极近的句子要先合并，避免剪映工程里出现一堆一小节一小节的片段，也避免片段缝里的底噪。默认阈值 0.1 秒，负间隔（重叠）也会合并。合并要求：节目单里相邻、speaker+part 相同（YY-1/YY-2/YY-3 视为不同轨）、参考时间间隔 ≤ 阈值。
+
+```bash
+python draft_preprocess.py 草稿.json --blocks blocks.json --gap 0.1 \
+  --output cues_preprocessed.json --report preprocess_report.json
+python state_to_mix_edl.py 草稿.json --blocks blocks.json \
+  --output edl.json --report edl_report.json --merge-gap 0.1
+python build_jianying_multitrack.py --edl edl.json \
+  --alignment alignment_parts.json --gains gains.json \
+  --draft-library "JianyingPro Drafts" --name "剪映第二期" --merge-gap 0.1
+```
+
+`state_to_edl.py` / `state_to_mix_edl.py` 已内置这一步；`build_jianying_multitrack.py` 在 EDL 层再做一次兜底合并。
+
 ## 文件结构
 
 ```
@@ -174,6 +188,10 @@ python render_local_audio.py 剪辑清单.json \
 │   ├── align_local_text.py        # 本地多段文本逐句对齐 → alignment.json
 │   ├── align_speaker_tracks.py    # 音频长句模板对齐（备选）
 │   ├── align_audio.py             # 整轨互相关对齐（备选）
+│   ├── draft_preprocess.py        # 同轨近邻句合并预处理
+│   ├── state_to_edl.py            # 草稿 → EDL（内置同轨近邻合并）
+│   ├── state_to_mix_edl.py        # 草稿 → 重叠混音EDL（内置同轨近邻合并）
+│   ├── build_jianying_multitrack.py # EDL → 剪映五轨草稿（EDL层兜底合并）
 │   └── render_local_audio.py      # 本地多轨渲染 + 尾音预留 + 淡入淡出
 └── assets/
     ├── template-recom.html

@@ -54,6 +54,8 @@ def main():
     p.add_argument('--gains', required=True)
     p.add_argument('--draft-library', required=True)
     p.add_argument('--name', default='野话第二期-五轨精剪')
+    p.add_argument('--merge-gap', type=float, default=0.1,
+                   help='同一音轨相邻片段间隔≤该秒数时合并，默认0.1；从 EDL 层兜底')
     args = p.parse_args()
 
     edl = json.loads(Path(args.edl).read_text(encoding='utf-8'))['segments']
@@ -74,10 +76,9 @@ def main():
         if key not in track_refs:
             track_refs[key] = script.append_track(draft.TrackSpec(draft.TrackType.audio, name=name))
 
-    copied = {}
-    materials = {}
     cursor = 0.0
-    stats = {'segments': 0, 'clips': 0, 'tracks': list(track_refs)}
+    plans = []
+    stats = {'segments': 0, 'clips': 0, 'merged_clips': 0, 'tracks': list(track_refs)}
 
     for i, seg in enumerate(edl, 1):
         a, b = seg['in'], seg['out']
@@ -93,19 +94,46 @@ def main():
                 raise FileNotFoundError(src)
             part = part_for_file(src.name)
             tname = track_name(sp, src.name)
-            if tname not in materials:
-                materials[tname] = draft.AudioMaterial(str(src), material_name=tname)
             delta = al.get('delta', 0)
             gain_db = gains.get(f'{part}|{sp}', {}).get('gain_db', 0)
             volume = 10 ** (gain_db / 20)
             source_start = max(0.0, a - delta - pre)
-            source = draft.Timerange(int(round(source_start * 1e6)), int(round(dur * 1e6)))
-            target = draft.Timerange(int(round(cursor * 1e6)), int(round(dur * 1e6)))
-            clip = draft.AudioSegment(materials[tname], target, source_timerange=source, volume=volume)
-            script.add_segment(clip, track_refs[tname])
-            stats['clips'] += 1
+            plans.append({'track': tname, 'src': src, 'sp': sp, 'part': part,
+                          'source_start': source_start, 'source_dur': dur,
+                          'target_start': cursor, 'target_dur': dur,
+                          'gain_db': gain_db, 'volume': volume})
         cursor += dur
         stats['segments'] += 1
+
+    # EDL 层兜底：同一轨、同一源文件、前后都极近的片段拉通成一条
+    merged_plans = []
+    for plan in plans:
+        if merged_plans:
+            prev = merged_plans[-1]
+            target_gap = plan['target_start'] - (prev['target_start'] + prev['target_dur'])
+            source_gap = plan['source_start'] - (prev['source_start'] + prev['source_dur'])
+            same_track = prev['track'] == plan['track'] and prev['src'] == plan['src']
+            if (same_track and target_gap <= max(args.merge_gap, 0)
+                    and -0.05 <= source_gap <= max(args.merge_gap, 0)):
+                prev['target_dur'] = plan['target_start'] + plan['target_dur'] - prev['target_start']
+                prev['source_dur'] = plan['source_start'] + plan['source_dur'] - prev['source_start']
+                stats['merged_clips'] += 1
+                continue
+        merged_plans.append(plan)
+
+    materials = {}
+    for plan in merged_plans:
+        tname = plan['track']
+        if tname not in materials:
+            materials[tname] = draft.AudioMaterial(str(plan['src']), material_name=tname)
+        source = draft.Timerange(int(round(plan['source_start'] * 1e6)),
+                                 int(round(plan['source_dur'] * 1e6)))
+        target = draft.Timerange(int(round(plan['target_start'] * 1e6)),
+                                 int(round(plan['target_dur'] * 1e6)))
+        clip = draft.AudioSegment(materials[tname], target, source_timerange=source,
+                                  volume=plan['volume'])
+        script.add_segment(clip, track_refs[tname])
+        stats['clips'] += 1
 
     script.save()
     (draft_dir / '工程说明.txt').write_text(
