@@ -32,7 +32,7 @@ def main():
     p.add_argument('--target-duration', default='20-35分钟')
     p.add_argument('--review', default=None,
                    help='基于本地卡片做出的 review.json；支持 keep/delete 全局句序或 keep_blocks/delete_blocks')
-    p.add_argument('--gap', type=float, default=3.0)
+    p.add_argument('--gap', type=float, default=1.2)
     p.add_argument('--max-dur', type=float, default=300.0)
     args = p.parse_args()
 
