@@ -1,0 +1,128 @@
+#!/usr/bin/env python3
+"""构建"本地逐句"工作台数据：左侧卡片完全来自每个人的本地录音转写。
+
+- 按 local_recordings.json 里的每个本地 SRT 生成卡片，卡片时间就是本地文件时间
+- 把已有草稿 EDL 的每段 ref_in 通过 alignment.json 的 delta 映射回本地卡片
+- 输出 blocks_local_cards.json / draft_local_cards.json /
+  alignment_local_cards.json / config_local_cards.json，交给 build_html.py 使用
+
+Usage:
+  python build_local_cards.py --locals-config local_recordings.json \
+    --edl edl.json --alignment alignment_parts.json \
+    --state /path/to/draft.json --output-dir . --podcast-name "野话本地逐句"
+"""
+import argparse
+import json
+import sys
+from collections import defaultdict
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from parse_srt import parse_srt
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--locals-config', required=True)
+    p.add_argument('--edl', required=True)
+    p.add_argument('--alignment', required=True)
+    p.add_argument('--state', required=True)
+    p.add_argument('--output-dir', default='.')
+    p.add_argument('--podcast-name', default='播客本地逐句')
+    p.add_argument('--target-duration', default='20-35分钟')
+    args = p.parse_args()
+
+    out = Path(args.output_dir).resolve()
+    cfg = json.loads(Path(args.locals_config).read_text(encoding='utf-8'))
+    alignment = json.loads(Path(args.alignment).read_text(encoding='utf-8'))
+    edl = json.loads(Path(args.edl).read_text(encoding='utf-8'))['segments']
+    draft = json.loads(Path(args.state).read_text(encoding='utf-8'))
+
+    entries = []
+    for sp, items in cfg.items():
+        for item in items:
+            entries.append((sp, item['srt'], item['file']))
+
+    blocks, audio, parts, themes = [], {}, {}, {}
+    cards_by_file = defaultdict(list)
+    for part, (sp, srt_rel, audio_rel) in enumerate(entries, 1):
+        srt_path = Path(srt_rel)
+        if not srt_path.is_absolute():
+            srt_path = (Path(args.locals_config).resolve().parent / srt_rel).resolve()
+        cues = parse_srt(str(srt_path))
+        audio[str(part)] = audio_rel
+        parts[str(part)] = {'start': 0, 'end': round(max(c['e'] for c in cues), 3), 'file': audio_rel}
+        themes[sp] = sp
+        for i, c in enumerate(cues, 1):
+            key = f'L{part:02d}-{i:04d}'
+            blocks.append({
+                'key': key, 'part': part, 'theme': sp, 'star': 1,
+                'start': round(c['s'], 3), 'end': round(c['e'], 3),
+                'dur': round(c['e'] - c['s'], 3), 'title': c['t'], 'note': '', 'skip': [],
+                'cues': [{'s': round(c['s'], 3), 'e': round(c['e'], 3),
+                          'sp': f'[{sp}]', 't': c['t']}]
+            })
+            cards_by_file[str(Path(audio_rel).resolve())].append((c['s'], c['e'], key))
+
+    def region_for(sp, ref_t):
+        cands = [s for s in alignment.get('segments', [])
+                 if s['speaker'] == sp and s['ref_start'] <= ref_t <= s['ref_end']]
+        return max(cands, key=lambda x: x.get('confidence', 0)) if cands else None
+
+    def card_for(sp, ref_t):
+        r = region_for(sp, ref_t)
+        if not r:
+            return None
+        file_key = str(Path(r['file']).resolve())
+        opts = cards_by_file.get(file_key, [])
+        local_t = ref_t - r.get('delta', 0)
+        for s, e, key in opts:
+            if s - 0.25 <= local_t <= e + 0.25:
+                return key
+        return min(opts, key=lambda x: abs(x[0] - local_t))[2] if opts else None
+
+    acts_in = draft.get('free', {}).get('acts', [])
+    act_counts = [0] * max(1, len(acts_in))
+    act_i, seen_blocks, last_key = 0, 0, None
+    order = []
+    for seg in edl:
+        k = seg.get('key')
+        if k != last_key:
+            while act_i < len(acts_in) and seen_blocks >= sum(a['n'] for a in acts_in[:act_i + 1]):
+                act_i += 1
+            seen_blocks += 1
+            last_key = k
+        ck = card_for(seg['speaker'], seg['in'])
+        if ck:
+            order.append(ck)
+            if act_i < len(act_counts):
+                act_counts[act_i] += 1
+    acts = [{'name': a['name'], 'n': act_counts[i]} for i, a in enumerate(acts_in)]
+    if not acts:
+        acts = [{'name': '本地音轨草稿', 'n': len(order)}]
+
+    state = {'view': 'free', 'free': {'order': order, 'cut': {}, 'acts': acts},
+             'off': {}, 'track': '__auto__', 'sel': None, 'deltas': {}}
+
+    tracks, parts_map = [], {}
+    for part, (sp, _, audio_rel) in enumerate(entries, 1):
+        parts_map.setdefault(sp, {})
+        if sp not in [t['speaker'] for t in tracks]:
+            tracks.append({'speaker': sp, 'file': audio_rel, 'delta': 0, 'method': 'local-native'})
+        parts_map[sp][str(part)] = {'file': audio_rel, 'delta': 0, 'method': 'local-native'}
+    align_out = {'tracks': tracks, 'parts': parts_map, 'segments': []}
+
+    config = {'podcast_name': args.podcast_name, 'target_duration': args.target_duration,
+              'audience': '直接基于个人本地音轨逐句编辑', 'avoid_topics': [], 'presets': []}
+
+    (out / 'blocks_local_cards.json').write_text(
+        json.dumps({'blocks': blocks, 'themes': themes, 'audio': audio, 'parts': parts}, ensure_ascii=False),
+        encoding='utf-8')
+    (out / 'draft_local_cards.json').write_text(json.dumps(state, ensure_ascii=False), encoding='utf-8')
+    (out / 'alignment_local_cards.json').write_text(json.dumps(align_out, ensure_ascii=False), encoding='utf-8')
+    (out / 'config_local_cards.json').write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding='utf-8')
+    print(f'cards={len(blocks)} mapped_order={len(order)} acts={[a["n"] for a in acts]}')
+
+
+if __name__ == '__main__':
+    main()

@@ -87,6 +87,18 @@ LLM 按用户给的大纲生成 `config.json` 的 presets：
 
 **双向定位**：每张卡片有「◎ 定位位置」。左侧点击滚动到右侧对应卡片（未加入节目单时提示）；右侧点击清空左侧筛选后滚动到素材库原卡片，并高亮 1.5 秒。
 
+**本地逐句工作台**：若需要左侧卡片完全来自个人本地音轨（而不是会议混音转写），先用 `build_local_cards.py` 从各本地 SRT 生成卡片，并把已有草稿 EDL 映射回本地卡片，再用 `build_html.py` 构建：
+
+```bash
+python build_local_cards.py --locals-config local_recordings.json \
+  --edl edl.json --alignment alignment_parts.json --state draft.json \
+  --output-dir . --podcast-name "野话本地逐句"
+python build_html.py blocks_local_cards.json -c config_local_cards.json \
+  -a alignment_local_cards.json --state draft_local_cards.json -o ./
+```
+
+卡片时间就是对应本地文件内时间，delta=0；不要再用会议参考时间加工。
+
 定稿后导出 TSV 剪辑清单。
 
 ### 阶段 6：本地多轨逐句对齐
