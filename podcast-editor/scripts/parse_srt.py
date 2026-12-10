@@ -83,7 +83,8 @@ def detect_parts(cues):
     parts = {}
     current_part = 1
     last_end = 0
-    part_start = cues[0]["s"] if cues else 0
+    # 第一段音频文件本身从 0 开始；后续段用绝对起点，播放时减去可得到段内时间
+    part_start = 0
     for i, c in enumerate(cues):
         if c["s"] - last_end > 300 and last_end > 0:
             # New part detected
