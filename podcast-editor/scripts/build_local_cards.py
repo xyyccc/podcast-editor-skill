@@ -1,24 +1,24 @@
 #!/usr/bin/env python3
-"""构建"本地逐句"工作台数据：左侧卡片完全来自每个人的本地录音转写。
+"""构建"本地逐句"工作台数据：卡片来自个人本地录音，但粒度是段落块。
 
-- 按 local_recordings.json 里的每个本地 SRT 生成卡片，卡片时间就是本地文件时间
-- 把已有草稿 EDL 的每段 ref_in 通过 alignment.json 的 delta 映射回本地卡片
-- 输出 blocks_local_cards.json / draft_local_cards.json /
-  alignment_local_cards.json / config_local_cards.json，交给 build_html.py 使用
+- 每个本地 SRT 先按停顿切成块（与会议工作台相同粒度）
+- 卡片展开后是块内逐句，可勾选删除
+- 已有草稿 EDL 的每段 ref_in 通过 alignment delta 映射回本地块
+- 左侧按本地句子对应的会议参考时间混排
 
 Usage:
   python build_local_cards.py --locals-config local_recordings.json \
-    --edl edl.json --alignment alignment_parts.json \
-    --state /path/to/draft.json --output-dir . --podcast-name "野话本地逐句"
+    --edl edl.json --alignment alignment_parts.json --state draft.json \
+    --review review_local.json --output-dir . --podcast-name "野话本地逐句"
 """
 import argparse
 import json
 import sys
-from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from parse_srt import parse_srt
+from build_blocks import auto_split
 
 
 def main():
@@ -32,6 +32,8 @@ def main():
     p.add_argument('--target-duration', default='20-35分钟')
     p.add_argument('--review', default=None,
                    help='基于本地卡片做出的 review.json；支持 keep/delete 全局句序或 keep_blocks/delete_blocks')
+    p.add_argument('--gap', type=float, default=3.0)
+    p.add_argument('--max-dur', type=float, default=300.0)
     args = p.parse_args()
 
     out = Path(args.output_dir).resolve()
@@ -62,7 +64,7 @@ def main():
         return round(local_t + s.get('delta', 0), 3)
 
     blocks, audio, parts, themes = [], {}, {}, {}
-    cards_by_file = defaultdict(list)
+    blocks_by_file = {}
     for part, (sp, srt_rel, audio_rel) in enumerate(entries, 1):
         srt_path = Path(srt_rel)
         if not srt_path.is_absolute():
@@ -74,32 +76,38 @@ def main():
         audio[str(part)] = audio_rel
         parts[str(part)] = {'start': 0, 'end': round(max(c['e'] for c in cues), 3), 'file': audio_rel}
         themes[sp] = sp
-        for i, c in enumerate(cues, 1):
-            key = f'L{part:02d}-{i:04d}'
-            ref_t = ref_time_for(str(audio_path), c['s'])
-            blocks.append({
-                'key': key, 'ref_start': ref_t if ref_t is not None else 1e9 + part * 1e6 + c['s'],
-                'part': part, 'theme': sp, 'star': 1,
-                'start': round(c['s'], 3), 'end': round(c['e'], 3),
-                'dur': round(c['e'] - c['s'], 3), 'title': c['t'], 'note': '', 'skip': [],
-                'cues': [{'s': round(c['s'], 3), 'e': round(c['e'], 3),
-                          'sp': f'[{sp}]', 't': c['t']}]
-            })
-            cards_by_file[str(audio_path)].append((c['s'], c['e'], key))
+
+        norm_cues = [{'s': round(c['s'], 3), 'e': round(c['e'], 3),
+                      'sp': f'[{sp}]', 't': c['t']} for c in cues]
+        local_blocks = auto_split(norm_cues, {1: {'end': max(c['e'] for c in cues)}},
+                                  args.gap, args.max_dur, speaker_change_split=False)
+        file_key = str(audio_path)
+        blocks_by_file[file_key] = []
+        for bi, b in enumerate(local_blocks, 1):
+            key = f'L{part:02d}-{bi:03d}'
+            ref_t = ref_time_for(file_key, b['start'])
+            nb = {
+                'key': key,
+                'ref_start': ref_t if ref_t is not None else 1e9 + part * 1e6 + b['start'],
+                'part': part, 'theme': sp, 'star': 1 if b.get('star', 1) else 0,
+                'start': b['start'], 'end': b['end'], 'dur': b['dur'],
+                'title': b['title'], 'note': b.get('note', ''), 'skip': [],
+                'cues': b['cues']
+            }
+            blocks.append(nb)
+            blocks_by_file[file_key].append((b['start'], b['end'], key))
 
     # 本地审稿标注：下一次审稿稿直接基于本地卡片产出，这里把 1/0 回写到卡片
     if args.review:
         rev = json.loads(Path(args.review).read_text(encoding='utf-8'))
-        keep_cues = set(rev.get('keep', []))
-        delete_cues = set(rev.get('delete', []))
         keep_blocks = set(rev.get('keep_blocks', []))
         delete_blocks = set(rev.get('delete_blocks', []))
         ann = rev.get('annotations', {})
-        for idx, b in enumerate(blocks):
+        for b in blocks:
             v = ann.get(b['key'])
-            if idx in keep_cues or b['key'] in keep_blocks or v == 1:
+            if b['key'] in keep_blocks or v == 1:
                 b['must_keep'] = 1
-            if idx in delete_cues or b['key'] in delete_blocks or v == 0:
+            if b['key'] in delete_blocks or v == 0:
                 b['must_delete'] = 1
 
     def region_for(sp, ref_t):
@@ -112,7 +120,7 @@ def main():
         if not r:
             return None
         file_key = str(Path(r['file']).resolve())
-        opts = cards_by_file.get(file_key, [])
+        opts = blocks_by_file.get(file_key, [])
         local_t = ref_t - r.get('delta', 0)
         for s, e, key in opts:
             if s - 0.25 <= local_t <= e + 0.25:
@@ -122,7 +130,7 @@ def main():
     acts_in = draft.get('free', {}).get('acts', [])
     act_counts = [0] * max(1, len(acts_in))
     act_i, seen_blocks, last_key = 0, 0, None
-    order = []
+    order, act_of_key = [], {}
     for seg in edl:
         k = seg.get('key')
         if k != last_key:
@@ -132,9 +140,13 @@ def main():
             last_key = k
         ck = card_for(seg['speaker'], seg['in'])
         if ck:
-            order.append(ck)
-            if act_i < len(act_counts):
-                act_counts[act_i] += 1
+            if ck not in act_of_key:
+                order.append(ck)
+                act_of_key[ck] = act_i
+    act_counts = [0] * max(1, len(acts_in))
+    for ai in act_of_key.values():
+        if ai < len(act_counts):
+            act_counts[ai] += 1
     acts = [{'name': a['name'], 'n': act_counts[i]} for i, a in enumerate(acts_in)]
     if not acts:
         acts = [{'name': '本地音轨草稿', 'n': len(order)}]
@@ -160,7 +172,8 @@ def main():
     (out / 'draft_local_cards.json').write_text(json.dumps(state, ensure_ascii=False), encoding='utf-8')
     (out / 'alignment_local_cards.json').write_text(json.dumps(align_out, ensure_ascii=False), encoding='utf-8')
     (out / 'config_local_cards.json').write_text(json.dumps(config, ensure_ascii=False, indent=2), encoding='utf-8')
-    print(f'cards={len(blocks)} mapped_order={len(order)} acts={[a["n"] for a in acts]}')
+    cues_n = sum(len(b['cues']) for b in blocks)
+    print(f'blocks={len(blocks)} cues={cues_n} mapped_order={len(order)} acts={[a["n"] for a in acts]}')
 
 
 if __name__ == '__main__':
