@@ -92,12 +92,15 @@ LLM 按用户给的大纲生成 `config.json` 的 presets：
 ```bash
 python build_local_cards.py --locals-config local_recordings.json \
   --edl edl.json --alignment alignment_parts.json --state draft.json \
+  --review review_local.json \
   --output-dir . --podcast-name "野话本地逐句"
 python build_html.py blocks_local_cards.json -c config_local_cards.json \
   -a alignment_local_cards.json --state draft_local_cards.json -o ./
 ```
 
-卡片时间就是对应本地文件内时间，delta=0；不要再用会议参考时间加工。
+卡片时间就是对应本地文件内时间，delta=0；不要再用会议参考时间加工。本地 SRT 中每个人说的每一句都要生成一张卡片，时间重叠也照常出现在左侧；不要按说话人标签去重或过滤。
+
+下一次审稿必须基于**本地卡片转成的审稿稿**标注 1/0，再作为 `--review` 传回，高光/避雷 tag 才会准确挂到本地卡片上。会议混音转写上的旧标注不能直接当本地卡片标注用。
 
 定稿后导出 TSV 剪辑清单。
 

@@ -30,6 +30,8 @@ def main():
     p.add_argument('--output-dir', default='.')
     p.add_argument('--podcast-name', default='播客本地逐句')
     p.add_argument('--target-duration', default='20-35分钟')
+    p.add_argument('--review', default=None,
+                   help='基于本地卡片做出的 review.json；支持 keep/delete 全局句序或 keep_blocks/delete_blocks')
     args = p.parse_args()
 
     out = Path(args.output_dir).resolve()
@@ -63,6 +65,21 @@ def main():
                           'sp': f'[{sp}]', 't': c['t']}]
             })
             cards_by_file[str(Path(audio_rel).resolve())].append((c['s'], c['e'], key))
+
+    # 本地审稿标注：下一次审稿稿直接基于本地卡片产出，这里把 1/0 回写到卡片
+    if args.review:
+        rev = json.loads(Path(args.review).read_text(encoding='utf-8'))
+        keep_cues = set(rev.get('keep', []))
+        delete_cues = set(rev.get('delete', []))
+        keep_blocks = set(rev.get('keep_blocks', []))
+        delete_blocks = set(rev.get('delete_blocks', []))
+        ann = rev.get('annotations', {})
+        for idx, b in enumerate(blocks):
+            v = ann.get(b['key'])
+            if idx in keep_cues or b['key'] in keep_blocks or v == 1:
+                b['must_keep'] = 1
+            if idx in delete_cues or b['key'] in delete_blocks or v == 0:
+                b['must_delete'] = 1
 
     def region_for(sp, ref_t):
         cands = [s for s in alignment.get('segments', [])
