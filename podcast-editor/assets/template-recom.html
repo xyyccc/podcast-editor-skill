@@ -1196,6 +1196,10 @@ document.title = `${D.meta.podcast_name || '播客'} · 重组台`;
 document.getElementById('podTitle').textContent = D.meta.podcast_name || '播客';
 renderAlignBar();
 renderAll();
+if(D.blocks && D.blocks.some(b => b.group)){
+  const ab = document.getElementById('alignbar');
+  if(ab) ab.style.display = 'none';
+}
 requestAnimationFrame(() => document.body.classList.add('ready'));
 /* 默认直接展示内容；需要引导时点右上角「使用说明」按钮 */
 </script>
