@@ -31,6 +31,8 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('--locals-config', required=True)
     p.add_argument('--edl', required=True)
+    p.add_argument('--reference-blocks', default=None,
+                   help='旧稿 blocks.json，用于取回 EDL 段对应的完整逐句文本')
     p.add_argument('--alignment', required=True)
     p.add_argument('--state', required=True)
     p.add_argument('--output-dir', default='.')
@@ -42,8 +44,8 @@ def main():
     p.add_argument('--max-dur', type=float, default=300.0)
     p.add_argument('--ignore-ref-before', type=float, default=0.0,
                    help='忽略会议参考时间前 N 秒的转写（默认不跳过，避免误删正式开场）')
-    p.add_argument('--min-text-score', type=float, default=0.18,
-                   help='文本相似度低于该值且原句较长时视为会议闲聊，不映射')
+    p.add_argument('--min-text-score', type=float, default=0.0,
+                   help='文本相似度阈值；默认不做文本过滤，只用于候选排序')
     args = p.parse_args()
 
     out = Path(args.output_dir).resolve()
@@ -51,6 +53,13 @@ def main():
     alignment = json.loads(Path(args.alignment).read_text(encoding='utf-8'))
     edl = json.loads(Path(args.edl).read_text(encoding='utf-8'))['segments']
     draft = json.loads(Path(args.state).read_text(encoding='utf-8'))
+    ref_cues = []
+    if args.reference_blocks and Path(args.reference_blocks).exists():
+        ref_blocks = json.loads(Path(args.reference_blocks).read_text(encoding='utf-8')).get('blocks', [])
+        for b in ref_blocks:
+            for c in b.get('cues', []):
+                ref_cues.append(c)
+        ref_cues.sort(key=lambda c: c['s'])
 
     base = Path(args.locals_config).resolve().parent
     entries = []
@@ -122,25 +131,37 @@ def main():
 
     blocks_by_key = {b['key']: b for b in blocks}
 
+    def segment_text(seg):
+        a, b = seg['in'], seg['out']
+        parts = [c['t'] for c in ref_cues if c['e'] > a and c['s'] < b]
+        return ' '.join(parts) if parts else seg.get('title', '')
+
     def card_for_text(ref_t, title):
         """不依赖会议 ASR 的说话人；在所有本地文件的同时间段里按文本相似度选块。"""
         q = norm_text(title)
-        cands = []
-        for r in alignment.get('segments', []):
-            if not (r['ref_start'] <= ref_t <= r['ref_end']):
-                continue
-            file_key = str(Path(r['file']).resolve())
-            local_t = ref_t - r.get('delta', 0)
-            for s, e, key in blocks_by_file.get(file_key, []):
-                if not (s - 0.6 <= local_t <= e + 0.6):
+
+        def collect(pad_ref, pad_local):
+            out = []
+            for r in alignment.get('segments', []):
+                if not (r['ref_start'] - pad_ref <= ref_t <= r['ref_end'] + pad_ref):
                     continue
-                btxt = norm_text(' '.join(c['t'] for c in blocks_by_key[key]['cues']))
-                score = 0.0
-                if q and btxt:
-                    score = difflib.SequenceMatcher(None, q[:120], btxt[:240]).ratio()
-                    if q[:8] in btxt or btxt[:8] in q:
-                        score += 0.35
-                cands.append((score, -abs(local_t - s), key))
+                file_key = str(Path(r['file']).resolve())
+                local_t = ref_t - r.get('delta', 0)
+                for s, e, key in blocks_by_file.get(file_key, []):
+                    if not (s - pad_local <= local_t <= e + pad_local):
+                        continue
+                    btxt = norm_text(' '.join(c['t'] for c in blocks_by_key[key]['cues']))
+                    score = 0.0
+                    if q and btxt:
+                        score = difflib.SequenceMatcher(None, q[:120], btxt[:240]).ratio()
+                        if q[:8] in btxt or btxt[:8] in q:
+                            score += 0.35
+                    out.append((score, -abs(local_t - s), key))
+            return out
+
+        cands = collect(0, 0.6)
+        if not cands:
+            cands = collect(3, 3)
         if not cands:
             return None, 0.0
         cands.sort(reverse=True)
@@ -149,7 +170,7 @@ def main():
     acts_in = draft.get('free', {}).get('acts', [])
     act_counts = [0] * max(1, len(acts_in))
     act_i, seen_blocks, last_key = 0, 0, None
-    order, act_of_key = [], {}
+    order, act_of_key, mapping_report = [], {}, []
     for seg in edl:
         if seg['in'] < args.ignore_ref_before:
             continue
@@ -159,14 +180,23 @@ def main():
                 act_i += 1
             seen_blocks += 1
             last_key = k
-        ck, score = card_for_text(seg['in'], seg.get('title', ''))
-        qlen = len(norm_text(seg.get('title', '')))
+        qtext = segment_text(seg)
+        ck, score = card_for_text(seg['in'], qtext)
+        qlen = len(norm_text(qtext))
         if qlen >= 8 and score < args.min_text_score:
             continue
-        if ck:
-            if ck not in act_of_key:
-                order.append(ck)
-                act_of_key[ck] = act_i
+        status = 'matched'
+        if not ck:
+            status = 'no-candidate'
+        elif ck in act_of_key:
+            status = 'merged-duplicate'
+        else:
+            order.append(ck)
+            act_of_key[ck] = act_i
+        mapping_report.append({'edl_index': len(mapping_report) + 1, 'ref_in': seg['in'],
+                               'status': status, 'card': ck, 'score': round(score, 3),
+                               'title': seg.get('title', '')})
+    (out / 'mapping_report.json').write_text(json.dumps(mapping_report, ensure_ascii=False, indent=2), encoding='utf-8')
     act_counts = [0] * max(1, len(acts_in))
     for ai in act_of_key.values():
         if ai < len(act_counts):
