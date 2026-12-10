@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""用本地单轨渲染成片：逐段按对齐结果取源音频，前后多留一点并加淡入淡出。
+"""用本地单轨渲染成片：每个片段混合当时所有可用声轨，预留尾音并淡入淡出。
 
-若前后两段的预留区间在同一个本地文件里发生重叠，则合并成一整段取音，
-不再在重叠处做硬切/二次淡入淡出。
+规则：
+- 每个 EDL 片段，按参考时间从所有说话人的本地轨里各取一段（覆盖该时间的区段）
+- 这些本地轨同时 amix，保留三个人同时说话/呼吸/环境声的合音效果
+- 每条轨前后多留 0.15s、首尾 0.03s 淡入淡出
+- 没有任何本地轨覆盖时，才回落到会议混合音轨
+- 片段按 EDL 顺序拼接，不因为源时间重叠而压缩时间线
 
-EDL JSON 每段至少包含 speaker / in / out（参考时间，秒）；可选 part / title。
+EDL JSON: {"segments":[{"speaker":"新元","in":1.0,"out":3.0}, ...]}
 """
 import argparse
 import json
@@ -15,30 +19,47 @@ from pathlib import Path
 import imageio_ffmpeg
 
 
-def pick_source(seg, alignment):
-    sp = seg['speaker']
-    candidates = [s for s in alignment.get('segments', []) if s['speaker'] == sp]
-    if not candidates:
-        # 兼容旧 alignment.json：parts[sp][part]
-        p = str(seg.get('part', 1))
-        info = (alignment.get('parts', {}).get(sp) or {}).get(p)
-        if info and info.get('file'):
-            return info['file'], info.get('delta', 0)
-        return seg.get('src'), 0.0
-    t = seg['in']
-    covered = [s for s in candidates if s.get('ref_start', -1e12) <= t <= s.get('ref_end', 1e12)]
-    if covered:
-        s = covered[0]
-    elif seg.get('part'):
-        s = next((x for x in candidates if str(x.get('part')) == str(seg['part'])), candidates[0])
-    else:
-        s = candidates[0]
-    return s['file'], s.get('delta', 0)
+def tracks_at(ref_t, alignment, mix_file, edl_speaker=None):
+    """返回该参考时间上所有可用的本地轨 [(speaker, file, delta)]。"""
+    chosen = []
+    for seg in alignment.get('segments', []):
+        if not (seg.get('ref_start', -1e12) <= ref_t <= seg.get('ref_end', 1e12)):
+            continue
+        key = (seg['speaker'], seg['file'])
+        if key in [(x[0], x[1]) for x in chosen]:
+            continue
+        chosen.append((seg['speaker'], seg['file'], seg.get('delta', 0)))
+
+    # 当前说话人必须有轨；若没覆盖则取最近的该人区段
+    if edl_speaker:
+        have = {x[0] for x in chosen}
+        if edl_speaker not in have:
+            cand = [s for s in alignment.get('segments', []) if s['speaker'] == edl_speaker]
+            if cand:
+                def dist(s):
+                    return min(abs(ref_t - s['ref_start']), abs(ref_t - s['ref_end']))
+                s = min(cand, key=dist)
+                chosen.append((edl_speaker, s['file'], s.get('delta', 0)))
+
+    if not chosen:
+        chosen = [('混合音轨', mix_file, 0.0)]
+    return chosen
 
 
-def gain_volume(gains, seg):
-    g = gains.get(f"{seg.get('part', 1)}|{seg['speaker']}")
+def gain_volume(gains, speaker, part=1):
+    g = gains.get(f"{part}|{speaker}")
     return 10 ** (g.get('gain_db', 0) / 20) if g else 1.0
+
+
+def render_clip(ff, src, tin, tout, volume, fade, dst):
+    dur = max(0.05, tout - tin)
+    af = f"volume={volume:.4f}"
+    if fade > 0:
+        fd = min(fade, dur / 3)
+        af += f",afade=t=in:st=0:d={fd:.3f},afade=t=out:st={dur-fd:.3f}:d={fd:.3f}"
+    subprocess.run([ff, '-v', 'error', '-y', '-ss', f'{tin:.3f}', '-i', src,
+                    '-t', f'{dur:.3f}', '-af', af, '-vn', '-ac', '2',
+                    '-ar', '44100', '-b:a', '128k', str(dst)], check=True)
 
 
 def main():
@@ -46,14 +67,18 @@ def main():
     p.add_argument('edl')
     p.add_argument('--alignment', required=True)
     p.add_argument('-o', '--output', required=True)
-    p.add_argument('--pre-roll', type=float, default=0.15, help='入点前多留秒数')
-    p.add_argument('--post-roll', type=float, default=0.15, help='出点后多留秒数')
-    p.add_argument('--fade', type=float, default=0.03, help='首尾淡入淡出秒数')
-    p.add_argument('--gains', default=None, help='可选：分组增益 JSON（loudness_gains.json）')
+    p.add_argument('--mix-file', default=None, help='会议混合音轨；默认取 EDL 同目录 meeting_full.m4a')
+    p.add_argument('--pre-roll', type=float, default=0.15)
+    p.add_argument('--post-roll', type=float, default=0.15)
+    p.add_argument('--fade', type=float, default=0.03)
+    p.add_argument('--gains', default=None)
     args = p.parse_args()
 
     ff = imageio_ffmpeg.get_ffmpeg_exe()
-    segs = json.loads(Path(args.edl).read_text(encoding='utf-8'))
+    edl_path = Path(args.edl).resolve()
+    mix_file = str(Path(args.mix_file).resolve()) if args.mix_file else str(edl_path.parent / 'meeting_full.m4a')
+
+    segs = json.loads(edl_path.read_text(encoding='utf-8'))
     if isinstance(segs, dict):
         segs = segs.get('segments', [])
     alignment = json.loads(Path(args.alignment).read_text(encoding='utf-8'))
@@ -61,50 +86,46 @@ def main():
     if args.gains and Path(args.gains).exists():
         gains = json.loads(Path(args.gains).read_text(encoding='utf-8')).get('groups', {})
 
-    # 先算出每段的源区间；同一文件里预留区间重叠的，合并成整段
-    items = []
-    for i, seg in enumerate(segs, 1):
-        src, delta = pick_source(seg, alignment)
-        if not src:
-            raise SystemExit(f'第 {i} 段找不到声轨')
-        tin = max(0.0, seg['in'] - delta - args.pre_roll)
-        tout = seg['out'] - delta + args.post_roll
-        items.append({
-            'src': src, 'tin': tin, 'tout': tout,
-            'volume': gain_volume(gains, seg), 'count': 1,
-            'speaker': seg['speaker']
-        })
-
-    clips = []
-    for it in items:
-        if clips and clips[-1]['src'] == it['src'] and it['tin'] <= clips[-1]['tout'] + 0.001:
-            # 重叠：直接用这一整段本地录音，内部不再切
-            prev = clips[-1]
-            prev['tout'] = max(prev['tout'], it['tout'])
-            prev['count'] += 1
-        else:
-            clips.append(dict(it))
-
     tmp = Path(tempfile.mkdtemp(prefix='podcast-render-'))
-    lines = []
-    for i, clip in enumerate(clips, 1):
-        dur = max(0.05, clip['tout'] - clip['tin'])
-        af = f"volume={clip['volume']:.4f}"
-        if args.fade > 0:
-            fd = min(args.fade, dur / 3)
-            af += f",afade=t=in:st=0:d={fd:.3f},afade=t=out:st={dur-fd:.3f}:d={fd:.3f}"
+    clip_files = []
+    mixed_segments = 0
+    track_counter = {}
+
+    for i, seg in enumerate(segs, 1):
+        ref_t = (seg['in'] + seg['out']) / 2
+        tracks = tracks_at(ref_t, alignment, mix_file, seg['speaker'])
+        track_counter[len(tracks)] = track_counter.get(len(tracks), 0) + 1
+        if len(tracks) > 1:
+            mixed_segments += 1
+
+        subs = []
+        for j, (sp, src, delta) in enumerate(tracks):
+            tin = max(0.0, seg['in'] - delta - args.pre_roll)
+            tout = seg['out'] - delta + args.post_roll
+            s = tmp / f'seg_{i:04d}_tr{j:02d}.mp3'
+            render_clip(ff, src, tin, tout, gain_volume(gains, sp, seg.get('part', 1)), args.fade, s)
+            subs.append(s)
+
         dst = tmp / f'clip_{i:04d}.mp3'
-        subprocess.run([ff, '-v', 'error', '-y', '-ss', f"{clip['tin']:.3f}", '-i', clip['src'],
-                        '-t', f'{dur:.3f}', '-af', af, '-vn', '-ac', '2',
-                        '-ar', '44100', '-b:a', '128k', str(dst)], check=True)
-        lines.append(f"file '{dst}'")
+        if len(subs) == 1:
+            dst.write_bytes(subs[0].read_bytes())
+        else:
+            ins = ''.join(f'[{j}:a]' for j in range(len(subs)))
+            cmd = [ff, '-v', 'error', '-y']
+            for s in subs:
+                cmd += ['-i', str(s)]
+            cmd += ['-filter_complex',
+                    f'{ins}amix=inputs={len(subs)}:duration=longest:dropout_transition=0:normalize=0[out]',
+                    '-map', '[out]', '-ac', '2', '-ar', '44100', '-b:a', '128k', str(dst)]
+            subprocess.run(cmd, check=True)
+        clip_files.append(dst)
 
     lf = tmp / 'concat.txt'
-    lf.write_text('\n'.join(lines) + '\n', encoding='utf-8')
+    lf.write_text('\n'.join(f"file '{p}'" for p in clip_files) + '\n', encoding='utf-8')
     subprocess.run([ff, '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lf),
                     '-c', 'copy', args.output], check=True)
-    merged = sum(c['count'] - 1 for c in clips)
-    print(f'wrote {args.output} ({len(segs)} segs -> {len(clips)} clips, merged={merged}, temp={tmp})')
+    print(f'wrote {args.output}: {len(segs)} segs -> {len(clip_files)} clips, '
+          f'mixed_segments={mixed_segments}, tracks_per_seg={track_counter}, temp={tmp}')
 
 
 if __name__ == '__main__':
