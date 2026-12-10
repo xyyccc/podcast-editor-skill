@@ -40,8 +40,10 @@ def main():
                    help='基于本地卡片做出的 review.json；支持 keep/delete 全局句序或 keep_blocks/delete_blocks')
     p.add_argument('--gap', type=float, default=1.2)
     p.add_argument('--max-dur', type=float, default=300.0)
-    p.add_argument('--ignore-ref-before', type=float, default=120.0,
-                   help='忽略会议参考时间前 N 秒的转写（开场测试/闲聊）')
+    p.add_argument('--ignore-ref-before', type=float, default=0.0,
+                   help='忽略会议参考时间前 N 秒的转写（默认不跳过，避免误删正式开场）')
+    p.add_argument('--min-text-score', type=float, default=0.18,
+                   help='文本相似度低于该值且原句较长时视为会议闲聊，不映射')
     args = p.parse_args()
 
     out = Path(args.output_dir).resolve()
@@ -140,9 +142,9 @@ def main():
                         score += 0.35
                 cands.append((score, -abs(local_t - s), key))
         if not cands:
-            return None
+            return None, 0.0
         cands.sort(reverse=True)
-        return cands[0][2]
+        return cands[0][2], cands[0][0]
 
     acts_in = draft.get('free', {}).get('acts', [])
     act_counts = [0] * max(1, len(acts_in))
@@ -157,7 +159,10 @@ def main():
                 act_i += 1
             seen_blocks += 1
             last_key = k
-        ck = card_for_text(seg['in'], seg.get('title', ''))
+        ck, score = card_for_text(seg['in'], seg.get('title', ''))
+        qlen = len(norm_text(seg.get('title', '')))
+        if qlen >= 8 and score < args.min_text_score:
+            continue
         if ck:
             if ck not in act_of_key:
                 order.append(ck)

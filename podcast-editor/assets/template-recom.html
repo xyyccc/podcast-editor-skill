@@ -144,6 +144,12 @@ input[type=search]{flex:1;min-width:120px}
 .star{color:var(--warn)}
 .note{font-size:12px;color:color-mix(in srgb,var(--warn) 82%,var(--tx));margin-top:8px;line-height:1.7;padding:6px 8px;border-left:2px solid color-mix(in srgb,var(--warn) 55%,transparent);background:color-mix(in srgb,var(--warn) 9%,transparent);border-radius:8px}
 .cbtns{display:flex;gap:4px;flex:none;align-items:center;padding-top:1px}
+.jybar{flex:none;padding:8px 16px;border-bottom:1px solid var(--line);background:linear-gradient(180deg,color-mix(in srgb,var(--warn) 8%,var(--panel)),transparent);display:flex;gap:8px;align-items:center;flex-wrap:wrap;font-size:12px;color:var(--tx2)}
+.jybar b{color:var(--warn)}
+.jylist{display:flex;gap:6px;flex-wrap:wrap;flex:1;min-width:180px}
+.jychip{border:1px solid color-mix(in srgb,var(--warn) 42%,var(--line));background:color-mix(in srgb,var(--warn) 10%,var(--panel));color:var(--tx);border-radius:8px;padding:3px 8px;cursor:pointer;max-width:260px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.jychip:hover{border-color:var(--warn)}
+.ib.jyon{color:var(--warn);border-color:var(--warn);background:color-mix(in srgb,var(--warn) 12%,transparent)}
 .ib{background:none;border:none;color:var(--tx3);cursor:pointer;font-size:14px;padding:6px 7px;
   border-radius:8px;line-height:1;font-family:inherit;transition:transform var(--dur-fast) var(--ease),background var(--dur-fast) var(--ease),color var(--dur-fast) var(--ease),box-shadow var(--dur-fast) var(--ease)}
 .ib:hover{background:color-mix(in srgb,var(--panel3) 88%,transparent);color:var(--acc);transform:translateY(-1px);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--acc) 22%,transparent)}
@@ -244,6 +250,7 @@ body.player-pulse #nowp{color:var(--tx)}
   <div class="row">
     <h1><span id="podTitle">播客</span> · 重组台<small id="stat"></small></h1>
     <nav style="display:flex;gap:6px;align-items:center;margin-left:12px">
+      <button class="mini" onclick="exportScript()" title="查看/复制当前稿">稿</button>
       <a href="./analysis.html" style="font-size:13px;color:var(--tx2);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line);transition:all .2s" onmouseover="this.style.color='var(--acc)';this.style.borderColor='var(--acc)'" onmouseout="this.style.color='var(--tx2)';this.style.borderColor='var(--line)'">📊 录制分析</a>
     </nav>
     <div class="spacer"></div>
@@ -301,6 +308,11 @@ body.player-pulse #nowp{color:var(--tx)}
       <button class="mini em" onclick="exportDraft()">导出草稿</button>
       <label class="mini" style="cursor:pointer">导入草稿<input type="file" accept=".json,application/json" onchange="importDraft(this)" style="display:none"></label>
     </div>
+    <div class="jybar" id="jybar">
+      <b>剪映微调轨</b><span id="jycount">0 张</span>
+      <div class="jylist" id="jylist"><span style="color:var(--tx3)">在右侧卡片点「剪」标记需要在剪映工程里微调</span></div>
+      <button class="mini" onclick="clearJY()">清空标记</button>
+    </div>
     <div class="scroll" id="run"></div>
   </div>
 </main>
@@ -353,6 +365,7 @@ let S = load() || (INITIAL_STATE ? JSON.parse(JSON.stringify(INITIAL_STATE)) : {
 S.track = S.track || AUTO;
 S.sel = S.sel || null;
 S.deltas = S.deltas || {};
+S.jy = S.jy || {};
 Object.entries(TRACKS).forEach(([sp,t]) => {
   if(S.deltas[sp] === undefined) S.deltas[sp] = t.delta || 0;
 });
@@ -533,6 +546,25 @@ function spInfo(sp){
   if(sp === '小薇' || sp === '孙路') return ['g', sp];
   return ['x', sp || '·'];
 }
+function toggleJY(k){
+  if(!isFree()) return;
+  if(S.jy[k]) delete S.jy[k]; else S.jy[k] = 1;
+  save(); renderRun(); renderJYTrack();
+}
+function clearJY(){ S.jy = {}; save(); renderRun(); renderJYTrack(); }
+function renderJYTrack(){
+  const list = document.getElementById('jylist'), cnt = document.getElementById('jycount');
+  if(!list || !cnt) return;
+  const keys = curOrder().filter(k => S.jy[k]);
+  cnt.textContent = keys.length + ' 张';
+  list.innerHTML = keys.length
+    ? keys.map(k => {
+        const b = BK[k];
+        return `<span class="jychip" title="${b.title}" onclick="locate('${k}',false)">${b.title}</span>`;
+      }).join('')
+    : '<span style="color:var(--tx3)">在右侧卡片点「剪」标记需要在剪映工程里微调</span>';
+}
+
 function card(k, inRun, idx){
   const b = BK[k]; if(!b) return '';
   const edit = isFree();
@@ -569,7 +601,8 @@ function card(k, inRun, idx){
         <button class="ib" onclick="locate('${k}',${inRun})" title="定位位置">◎</button>
         <button class="ib" onclick="seek(${b.part},${b.start},'${k}','${blockSp(b)}',${d.toFixed(3)})" title="试听整块">▶</button>
         ${inRun
-          ? (edit ? `<button class="ib" onclick="move(${idx},-1)" title="上移">↑</button>
+          ? (edit ? `<button class="ib${S.jy[k]?' jyon':''}" onclick="toggleJY('${k}')" title="标记剪映微调">剪</button>
+                     <button class="ib" onclick="move(${idx},-1)" title="上移">↑</button>
                      <button class="ib" onclick="move(${idx},1)" title="下移">↓</button>
                      <button class="ib rm" onclick="drop(${idx})" title="移出">✕</button>` : '')
           : (edit ? `<button class="ib" onclick="add('${k}')" title="插入到当前选中块下方（未选中则加末尾）" ${used?'disabled':''}>＋</button>`
@@ -740,7 +773,7 @@ function animateRunFlip(before){
   });
 }
 function renderAll(prevRects){
-  renderRun(); renderLib(); bindDrag(); renderMeter(); animateRunFlip(prevRects); setPlayingCard(LAST_PLAY); setSelectedCard();
+  renderRun(); renderLib(); renderJYTrack(); bindDrag(); renderMeter(); animateRunFlip(prevRects); setPlayingCard(LAST_PLAY); setSelectedCard();
 }
 
 /* ── 编辑操作（仅自由组合）── */
