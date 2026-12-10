@@ -384,6 +384,7 @@ let LAST_TOTAL = null;
 let LAST_VIEW = null;
 let LAST_PLAY = null;
 let STOP_AT = null;
+let GROUP_AUDIOS = [], GROUP_TIMERS = [];
 function load(){ try{ return JSON.parse(localStorage.getItem(LS)); }catch(e){ return null; } }
 function save(){ localStorage.setItem(LS, JSON.stringify(S)); }
 function exportDraft(){
@@ -600,7 +601,7 @@ function card(k, inRun, idx){
       </div>
       <div class="cbtns">
         <button class="ib" onclick="locate('${k}',${inRun})" title="定位位置">◎</button>
-        <button class="ib" onclick="seek(${b.part},${b.start},'${k}','${blockSp(b)}',${(b.end-b.start).toFixed(3)})" title="试听整块">▶</button>
+        <button class="ib" onclick="${b.group ? `playGroup('${k}')` : `seek(${b.part},${b.start},'${k}','${blockSp(b)}',${(b.end-b.start).toFixed(3)})`}" title="试听整块">▶</button>
         ${inRun
           ? (edit ? `<button class="ib${S.jy[k]?' jyon':''}" onclick="toggleJY('${k}')" title="标记剪映微调">剪</button>
                      <button class="ib" onclick="move(${idx},-1)" title="上移">↑</button>
@@ -898,6 +899,7 @@ function bindDrag(){
 
 /* ── 试听 ── */
 function seek(part, t, blockKey, cueSp, dur){
+  stopGroup();
   const au = document.getElementById('au');
   const tr = trackFor(cueSp || (BK[blockKey] ? blockSp(BK[blockKey]) : null), part);
   const src = tr.file;
@@ -922,6 +924,41 @@ function seek(part, t, blockKey, cueSp, dur){
   document.body.classList.add('player-pulse');
   clearTimeout(seek._t);
   seek._t = setTimeout(() => document.body.classList.remove('player-pulse'), 900);
+}
+function stopGroup(){
+  GROUP_AUDIOS.forEach(a => { try{ a.pause(); }catch(e){} });
+  GROUP_AUDIOS = [];
+  GROUP_TIMERS.forEach(t => clearTimeout(t));
+  GROUP_TIMERS = [];
+}
+function playGroup(k){
+  stopGroup();
+  const main = document.getElementById('au');
+  try{ main.pause(); }catch(e){}
+  STOP_AT = null;
+  const b = BK[k]; if(!b) return;
+  const off = curCut(k);
+  let n = 0;
+  b.cues.forEach((c,i) => {
+    if(off.includes(i) || !c.file || c.local_s === undefined) return;
+    const a = new Audio(c.file);
+    a.currentTime = Math.max(0, c.local_s);
+    a.volume = 1;
+    a.preload = 'auto';
+    GROUP_AUDIOS.push(a);
+    const offs = Math.max(0, c.s), dur = Math.max(0.05, c.e - c.s);
+    GROUP_TIMERS.push(setTimeout(() => a.play().catch(() => {
+      document.getElementById('nowp').textContent = `找不到 ${c.file}`;
+    }), offs * 1000));
+    GROUP_TIMERS.push(setTimeout(() => { try{ a.pause(); }catch(e){} }, (offs + dur) * 1000));
+    n++;
+  });
+  LAST_PLAY = k;
+  setPlayingCard(k);
+  document.getElementById('nowp').textContent = `▶ ${b.title.slice(0,40)} · ${n}句按时间试听，重叠自然混音`;
+  document.body.classList.remove('player-pulse');
+  void document.body.offsetWidth;
+  document.body.classList.add('player-pulse');
 }
 document.getElementById('au').addEventListener('timeupdate', () => {
   const au = document.getElementById('au');
