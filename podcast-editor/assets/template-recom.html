@@ -592,7 +592,7 @@ function card(k, inRun, idx){
           <span class="star">${'★'.repeat(b.star)}</span>
           <span>${mmss(d)}${trimmed}</span>
           <span class="tag">${D.themes[b.theme]||b.theme}</span>
-          ${b.group ? `<span class="tag">音频：${(b.audio_sources && b.audio_sources.length ? b.audio_sources : (b.speakers || [])).join(' / ')}</span><span class="tag">说话：${(b.speakers || []).join(' / ')}</span>` : ''}
+          ${b.group && (b.people || b.speakers || []).length ? `<span class="tag">${(b.people || b.speakers).join(' / ')}</span>` : ''}
           <span>P${b.part} ${mmss(b.start - partStart(b.part))}</span>
           ${b.must_keep ? '<span class="tag" style="color:var(--ok);border-color:color-mix(in srgb,var(--ok) 28%,var(--line))">高光</span>' : ''}
           ${b.must_delete ? '<span class="tag" style="color:var(--bad);border-color:color-mix(in srgb,var(--bad) 28%,var(--line))">避雷</span>' : ''}
@@ -932,12 +932,34 @@ function stopGroup(){
   GROUP_TIMERS.forEach(t => clearTimeout(t));
   GROUP_TIMERS = [];
 }
+function selectedAbsCues(k){
+  const b = BK[k]; if(!b) return [];
+  const off = curCut(k);
+  return b.cues.map((c,i)=>({c,i,abs_s:b.ref_start+c.s,abs_e:b.ref_start+c.e}))
+    .filter(x=>!off.includes(x.i)&&x.c.file&&x.c.local_s!==undefined)
+    .sort((a,b)=>a.abs_s-b.abs_s);
+}
+function boundaryGaps(k){
+  const cs = selectedAbsCues(k); if(!cs.length) return {before:0.24,after:0.24,prev:false,next:false};
+  const idx = S.free.order.indexOf(k);
+  let before = 0.24, after = 0.24, prev = false, next = false;
+  if(idx > 0){
+    const pc = selectedAbsCues(S.free.order[idx-1]);
+    if(pc.length){ before = Math.max(0, cs[0].abs_s - Math.max(...pc.map(x=>x.abs_e))); prev = true; }
+  }
+  if(idx >= 0 && idx < S.free.order.length-1){
+    const nc = selectedAbsCues(S.free.order[idx+1]);
+    if(nc.length){ after = Math.max(0, Math.min(...nc.map(x=>x.abs_s)) - Math.max(...cs.map(x=>x.abs_e))); next = true; }
+  }
+  return {before,after,prev,next};
+}
 function playGroup(k){
   stopGroup();
   const main = document.getElementById('au');
   try{ main.pause(); }catch(e){}
   STOP_AT = null;
   const b = BK[k]; if(!b) return;
+  const bg = boundaryGaps(k);
   const off = curCut(k);
   const cues = b.cues.map((c,i)=>({c,i})).filter(x=>!off.includes(x.i)&&x.c.file&&x.c.local_s!==undefined);
   if(!cues.length) return;
@@ -946,10 +968,11 @@ function playGroup(k){
   let maxTail = 0.12;
   sorted.forEach((x, i) => {
     const c = x.c;
-    const gapBefore = i > 0 ? c.s - sorted[i-1].c.e : 0.24;
-    const gapAfter = i + 1 < sorted.length ? sorted[i+1].c.s - c.e : 0.24;
-    const head = Math.min(0.8, Math.max(0.04, gapBefore/2));
-    const tail = Math.min(0.8, Math.max(0.12, gapAfter/2));
+    const atFirst = i === 0, atLast = i === sorted.length - 1;
+    const gapBefore = atFirst ? bg.before : (c.s - sorted[i-1].c.e);
+    const gapAfter = atLast ? bg.after : (sorted[i+1].c.s - c.e);
+    const head = (atFirst && bg.prev) ? 0 : Math.min(0.8, Math.max(0.04, gapBefore/2));
+    const tail = (atLast && bg.next) ? Math.min(2.0, Math.max(0.12, gapAfter)) : Math.min(0.8, Math.max(0.12, gapAfter/2));
     maxTail = Math.max(maxTail, tail);
     const a = new Audio(c.file);
     a.currentTime = Math.max(0, c.local_s - head);
@@ -966,7 +989,7 @@ function playGroup(k){
   });
   LAST_PLAY = k;
   setPlayingCard(k);
-  document.getElementById('nowp').textContent = `▶ ${b.title.slice(0,40)} · ${cues.length}句 ${hms(last-first+maxTail)} · 首尾按勾选句收缩，余量按句间静音动态给`;
+  document.getElementById('nowp').textContent = `▶ ${b.title.slice(0,40)} · ${cues.length}句 ${hms(last-first+maxTail)} · 块内余量按间隔一半，块尾保留整段间隔`;
   document.body.classList.remove('player-pulse');
   void document.body.offsetWidth;
   document.body.classList.add('player-pulse');

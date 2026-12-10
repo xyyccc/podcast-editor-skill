@@ -39,7 +39,7 @@ def main():
                        'start': 0.0, 'end': b['dur'], 'dur': b['dur'],
                        'title': b['title'], 'note': '', 'skip': False,
                        'group': True, 'cues': cues, 'speakers': sps,
-                       'audio_sources': audio_sources})
+                       'people': sps, 'audio_sources': audio_sources})
 
     cut = {}
     for b in data['blocks']:

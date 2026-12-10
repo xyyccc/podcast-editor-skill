@@ -60,13 +60,15 @@ def main():
                      'title': ' / '.join(x['title'] for x in items[:2]),
                      'speakers': speakers,
                      'blocks': sorted({x['key'] for x in items})})
-    # 按源时间相邻句的间隔动态给头尾余量：最多取间隔的一半，避免吃到下一句
+    # 块内余量按间隔一半；块尾保留整段间隔，下一块开头不再吃这段间隔
     ordered = sorted(segs, key=lambda s: s['in'])
     for i, s in enumerate(ordered):
         gap_before = s['in'] - ordered[i - 1]['out'] if i > 0 else 0.24
         gap_after = ordered[i + 1]['in'] - s['out'] if i + 1 < len(ordered) else 0.24
-        s['pre_roll'] = round(min(0.8, max(0.04, gap_before / 2)), 3)
-        s['post_roll'] = round(min(0.8, max(0.12, gap_after / 2)), 3)
+        prev_block = set(s['blocks']) & set(ordered[i - 1]['blocks']) if i > 0 else False
+        next_block = set(s['blocks']) & set(ordered[i + 1]['blocks']) if i + 1 < len(ordered) else False
+        s['pre_roll'] = 0 if i > 0 and not prev_block else round(min(0.8, max(0.04, gap_before / 2)), 3)
+        s['post_roll'] = round(min(2.0, max(0.12, gap_after)), 3) if i + 1 < len(ordered) and not next_block else round(min(0.8, max(0.12, gap_after / 2)), 3)
 
     Path(args.output).write_text(json.dumps({'segments': segs}, ensure_ascii=False, indent=2), encoding='utf-8')
     Path(args.report).write_text(json.dumps(
