@@ -97,6 +97,8 @@ body.ready .bar i::after{animation:header-scan 10s linear infinite 1.8s}
 
 /* ── 布局 ── */
 main{flex:1;display:flex;overflow:hidden;gap:0}
+body.top-collapsed header{display:none}
+#topRestore{position:fixed;top:8px;left:10px;z-index:60;box-shadow:var(--elev-2)}
 .col{display:flex;flex-direction:column;overflow:hidden;position:relative;background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 94%,transparent),var(--panel))}
 .col::before{content:"";position:absolute;inset:0;pointer-events:none;border-radius:0;box-shadow:inset 0 1px 0 color-mix(in srgb,#fff 7%,transparent)}
 #libCol{width:37%;min-width:320px;border-right:1px solid color-mix(in srgb,var(--line) 82%,transparent);background:linear-gradient(180deg,color-mix(in srgb,var(--panel) 96%,transparent),var(--panel));transition:box-shadow var(--dur-base) var(--ease),border-color var(--dur-base) var(--ease)}
@@ -234,6 +236,8 @@ body.player-pulse #nowp{color:var(--tx)}
 </head>
 <body>
 
+<button class="mini" id="topRestore" style="display:none" onclick="toggleTop(0)">展开顶部</button>
+
 <header>
   <div class="row">
     <h1><span id="podTitle">播客</span> · 重组台<small id="stat"></small></h1>
@@ -246,6 +250,8 @@ body.player-pulse #nowp{color:var(--tx)}
       <div class="bar"><i id="fill"></i><u style="left:66.7%"></u><u style="left:100%"></u></div>
     </div>
     <button class="mini" onclick="openGuide(0)">✦ 使用说明</button>
+    <button class="mini em" onclick="saveDraft()">💾 保存草稿</button>
+    <button class="mini" onclick="toggleTop(1)">收起顶部</button>
     <span id="exportBtns" style="display:flex;gap:8px">
       <button class="mini" onclick="exportCue()">导出剪辑清单</button>
       <button class="mini" onclick="exportScript()">导出逐字稿</button>
@@ -381,6 +387,12 @@ function importDraft(input){
     }catch(e){ alert('草稿文件无法识别：' + e.message); }
   };
   r.readAsText(f);
+}
+function saveDraft(){ save(); exportDraft(); }
+function toggleTop(collapse){
+  const on = !!collapse;
+  document.body.classList.toggle('top-collapsed', on);
+  document.getElementById('topRestore').style.display = on ? '' : 'none';
 }
 
 const isFree = () => S.view === 'free';
