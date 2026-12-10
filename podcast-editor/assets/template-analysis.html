@@ -270,6 +270,17 @@ body.player-pulse #nowp{color:var(--tx)}
 
 <script>
 const D = __DATA__;
+/* 说话人标签归一：去掉方括号并合并常见别名 */
+const normalizeSpeaker = sp => {
+  const s = String(sp || '').replace(/^\[/, '').replace(/\]$/, '').trim();
+  const map = {'小小':'晓晓','笑笑':'晓晓','新源':'新元','新月':'新元','歪歪':'YY','丫丫':'YY','YY老师':'YY'};
+  return map[s] || s || '未知';
+};
+D.blocks.forEach(b => b.cues.forEach(c => { if(c.sp) c.sp = normalizeSpeaker(c.sp); }));
+Object.keys(D.tracks || {}).forEach(sp => {
+  const n = normalizeSpeaker(sp);
+  if(n !== sp){ D.tracks[n] = D.tracks[sp]; delete D.tracks[sp]; }
+});
 const BK = Object.fromEntries(D.blocks.map(b => [b.key, b]));
 const LS = 'xinsi-pod-v2';
 
