@@ -108,6 +108,15 @@ LLM 按用户给的大纲生成 `config.json` 的 presets：
 python align_local_text.py --cues cues.json --config local_recordings.json -o alignment.json
 ```
 
+若会议混音由 4 段拼接，推荐按「本地录音 × 会议 4 段」逐对对齐：
+
+```bash
+python align_meeting_parts.py --cues cues.json --config local_recordings.json \
+  --boundaries 0,2057.47,4438.30,4985.76,6539.84 -o alignment_parts.json
+```
+
+主持人各 4 次对齐；YY 的 3 个本地文件分别与 4 段配对，没有交集的自动跳过。
+
 `alignment.json` 的 `segments[]` 记录每段的 `file / delta / ref_start / ref_end / confidence`。低置信度段需人工核对。
 
 旧的 `align_speaker_tracks.py`（音频长句模板）和 `align_audio.py`（整轨互相关）保留为备选。
