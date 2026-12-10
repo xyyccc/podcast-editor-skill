@@ -75,7 +75,8 @@ def build(blocks_path, config_path, output_dir, template_dir, alignment_path=Non
             "podcast_name": config.get("podcast_name", "播客重组台"),
             "target_duration": config.get("target_duration", "60-90分钟"),
             "audience": config.get("audience", ""),
-            "avoid_topics": config.get("avoid_topics", [])
+            "avoid_topics": config.get("avoid_topics", []),
+            "left_sort": config.get("left_sort", "")
         }
     }
 

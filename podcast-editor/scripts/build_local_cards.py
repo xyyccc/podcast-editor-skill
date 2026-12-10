@@ -40,31 +40,52 @@ def main():
     edl = json.loads(Path(args.edl).read_text(encoding='utf-8'))['segments']
     draft = json.loads(Path(args.state).read_text(encoding='utf-8'))
 
+    base = Path(args.locals_config).resolve().parent
     entries = []
     for sp, items in cfg.items():
         for item in items:
             entries.append((sp, item['srt'], item['file']))
+
+    def ref_time_for(file_abs, local_t):
+        cands = [s for s in alignment.get('segments', [])
+                 if str(Path(s['file']).resolve()) == file_abs]
+        if not cands:
+            return None
+        covered = [s for s in cands
+                   if s.get('local_start', -1e12) <= local_t <= s.get('local_end', 1e12)]
+        if covered:
+            s = max(covered, key=lambda x: x.get('confidence', 0))
+            return round(local_t + s.get('delta', 0), 3)
+        def dist(s):
+            return min(abs(local_t - s['local_start']), abs(local_t - s['local_end']))
+        s = min(cands, key=dist)
+        return round(local_t + s.get('delta', 0), 3)
 
     blocks, audio, parts, themes = [], {}, {}, {}
     cards_by_file = defaultdict(list)
     for part, (sp, srt_rel, audio_rel) in enumerate(entries, 1):
         srt_path = Path(srt_rel)
         if not srt_path.is_absolute():
-            srt_path = (Path(args.locals_config).resolve().parent / srt_rel).resolve()
+            srt_path = (base / srt_rel).resolve()
+        audio_path = Path(audio_rel)
+        if not audio_path.is_absolute():
+            audio_path = (base / audio_rel).resolve()
         cues = parse_srt(str(srt_path))
         audio[str(part)] = audio_rel
         parts[str(part)] = {'start': 0, 'end': round(max(c['e'] for c in cues), 3), 'file': audio_rel}
         themes[sp] = sp
         for i, c in enumerate(cues, 1):
             key = f'L{part:02d}-{i:04d}'
+            ref_t = ref_time_for(str(audio_path), c['s'])
             blocks.append({
-                'key': key, 'part': part, 'theme': sp, 'star': 1,
+                'key': key, 'ref_start': ref_t if ref_t is not None else 1e9 + part * 1e6 + c['s'],
+                'part': part, 'theme': sp, 'star': 1,
                 'start': round(c['s'], 3), 'end': round(c['e'], 3),
                 'dur': round(c['e'] - c['s'], 3), 'title': c['t'], 'note': '', 'skip': [],
                 'cues': [{'s': round(c['s'], 3), 'e': round(c['e'], 3),
                           'sp': f'[{sp}]', 't': c['t']}]
             })
-            cards_by_file[str(Path(audio_rel).resolve())].append((c['s'], c['e'], key))
+            cards_by_file[str(audio_path)].append((c['s'], c['e'], key))
 
     # 本地审稿标注：下一次审稿稿直接基于本地卡片产出，这里把 1/0 回写到卡片
     if args.review:
@@ -130,7 +151,8 @@ def main():
     align_out = {'tracks': tracks, 'parts': parts_map, 'segments': []}
 
     config = {'podcast_name': args.podcast_name, 'target_duration': args.target_duration,
-              'audience': '直接基于个人本地音轨逐句编辑', 'avoid_topics': [], 'presets': []}
+              'audience': '直接基于个人本地音轨逐句编辑', 'avoid_topics': [],
+              'presets': [], 'left_sort': 'speech_time'}
 
     (out / 'blocks_local_cards.json').write_text(
         json.dumps({'blocks': blocks, 'themes': themes, 'audio': audio, 'parts': parts}, ensure_ascii=False),

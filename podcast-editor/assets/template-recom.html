@@ -614,15 +614,22 @@ function renderLib(){
        (rv === 'delete' && b.must_delete > 0) ||
        (rv === 'none' && !b.must_keep && !b.must_delete)) &&
       (!q || b.title.toLowerCase().includes(q) || b.cues.some(c => c.t.toLowerCase().includes(q))));
-  const by = {};
-  list.forEach(b => (by[b.theme] = by[b.theme] || []).push(b));
   let h = '';
-  Object.keys(D.themes).forEach(t => {
-    if(!by[t]) return;
-    const d = by[t].reduce((x,b) => x + b.dur, 0);
-    h += `<div class="gp">${D.themes[t]} · ${by[t].length} 块 · ${mmss(d)}</div>`;
-    by[t].forEach(b => h += card(b.key, false));
-  });
+  if(D.meta && D.meta.left_sort === 'speech_time'){
+    const sorted = [...list].sort((a,b) => (a.ref_start ?? a.start) - (b.ref_start ?? b.start));
+    const d = sorted.reduce((x,b) => x + b.dur, 0);
+    h += `<div class="gp">全部本地句 · ${sorted.length} 块 · ${mmss(d)}</div>`;
+    sorted.forEach(b => h += card(b.key, false));
+  }else{
+    const by = {};
+    list.forEach(b => (by[b.theme] = by[b.theme] || []).push(b));
+    Object.keys(D.themes).forEach(t => {
+      if(!by[t]) return;
+      const d = by[t].reduce((x,b) => x + b.dur, 0);
+      h += `<div class="gp">${D.themes[t]} · ${by[t].length} 块 · ${mmss(d)}</div>`;
+      by[t].forEach(b => h += card(b.key, false));
+    });
+  }
   document.getElementById('lib').innerHTML = h || '<div class="empty">没有匹配的素材</div>';
   document.getElementById('stat').textContent =
     ` · 共 ${D.blocks.length} 块 / ${D.blocks.reduce((t,b)=>t+b.cues.length,0)} 句 · 当前筛出 ${list.length} 块`;
