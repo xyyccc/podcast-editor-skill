@@ -938,24 +938,34 @@ function playGroup(k){
   STOP_AT = null;
   const b = BK[k]; if(!b) return;
   const off = curCut(k);
-  let n = 0;
-  b.cues.forEach((c,i) => {
-    if(off.includes(i) || !c.file || c.local_s === undefined) return;
+  const cues = b.cues.map((c,i)=>({c,i})).filter(x=>!off.includes(x.i)&&x.c.file&&x.c.local_s!==undefined);
+  if(!cues.length) return;
+  const sorted = [...cues].sort((a,b)=>a.c.s-b.c.s);
+  const first = sorted[0].c.s, last = Math.max(...sorted.map(x=>x.c.e));
+  let maxTail = 0.12;
+  sorted.forEach((x, i) => {
+    const c = x.c;
+    const gapBefore = i > 0 ? c.s - sorted[i-1].c.e : 0.24;
+    const gapAfter = i + 1 < sorted.length ? sorted[i+1].c.s - c.e : 0.24;
+    const head = Math.min(0.8, Math.max(0.04, gapBefore/2));
+    const tail = Math.min(0.8, Math.max(0.12, gapAfter/2));
+    maxTail = Math.max(maxTail, tail);
     const a = new Audio(c.file);
-    a.currentTime = Math.max(0, c.local_s);
+    a.currentTime = Math.max(0, c.local_s - head);
     a.volume = 1;
     a.preload = 'auto';
     GROUP_AUDIOS.push(a);
-    const offs = Math.max(0, c.s), dur = Math.max(0.05, c.e - c.s);
+    const offs = Math.max(0, c.s - first);
+    const dur = Math.max(0.05, c.e - c.s);
+    const lead = Math.max(0, offs - head);
     GROUP_TIMERS.push(setTimeout(() => a.play().catch(() => {
       document.getElementById('nowp').textContent = `找不到 ${c.file}`;
-    }), offs * 1000));
-    GROUP_TIMERS.push(setTimeout(() => { try{ a.pause(); }catch(e){} }, (offs + dur) * 1000));
-    n++;
+    }), lead * 1000));
+    GROUP_TIMERS.push(setTimeout(() => { try{ a.pause(); }catch(e){} }, (offs + dur + tail) * 1000));
   });
   LAST_PLAY = k;
   setPlayingCard(k);
-  document.getElementById('nowp').textContent = `▶ ${b.title.slice(0,40)} · ${n}句按时间试听，重叠自然混音`;
+  document.getElementById('nowp').textContent = `▶ ${b.title.slice(0,40)} · ${cues.length}句 ${hms(last-first+maxTail)} · 首尾按勾选句收缩，余量按句间静音动态给`;
   document.body.classList.remove('player-pulse');
   void document.body.offsetWidth;
   document.body.classList.add('player-pulse');

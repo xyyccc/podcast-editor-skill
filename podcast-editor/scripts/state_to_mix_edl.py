@@ -60,6 +60,14 @@ def main():
                      'title': ' / '.join(x['title'] for x in items[:2]),
                      'speakers': speakers,
                      'blocks': sorted({x['key'] for x in items})})
+    # 按源时间相邻句的间隔动态给头尾余量：最多取间隔的一半，避免吃到下一句
+    ordered = sorted(segs, key=lambda s: s['in'])
+    for i, s in enumerate(ordered):
+        gap_before = s['in'] - ordered[i - 1]['out'] if i > 0 else 0.24
+        gap_after = ordered[i + 1]['in'] - s['out'] if i + 1 < len(ordered) else 0.24
+        s['pre_roll'] = round(min(0.8, max(0.04, gap_before / 2)), 3)
+        s['post_roll'] = round(min(0.8, max(0.12, gap_after / 2)), 3)
+
     Path(args.output).write_text(json.dumps({'segments': segs}, ensure_ascii=False, indent=2), encoding='utf-8')
     Path(args.report).write_text(json.dumps(
         {'selected_cues': len(selected), 'segments': len(segs),

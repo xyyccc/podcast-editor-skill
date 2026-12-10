@@ -131,8 +131,10 @@ def main():
         for j, (sp, src, delta) in enumerate(tracks):
             head_ext = seg.get('extend_head', {}).get(sp, 0.0)
             tail_ext = seg.get('extend_tail', {}).get(sp, 0.0)
-            tin = max(0.0, seg['in'] - delta - args.pre_roll - head_ext)
-            tout = seg['out'] - delta + args.post_roll + tail_ext
+            pre = seg.get('pre_roll', args.pre_roll)
+            post = seg.get('post_roll', args.post_roll)
+            tin = max(0.0, seg['in'] - delta - pre - head_ext)
+            tout = seg['out'] - delta + post + tail_ext
             s = tmp / f'seg_{i:04d}_tr{j:02d}.mp3'
             render_clip(ff, src, tin, tout, gain_volume(gains, sp, seg.get('part', 1)), args.fade, s)
             subs.append(s)
