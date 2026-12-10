@@ -69,6 +69,7 @@ def main():
     data = json.loads(Path(args.cues).read_text(encoding='utf-8'))
     cues = data['cues']
     cfg = json.loads(Path(args.config).read_text(encoding='utf-8'))
+    base = Path(args.config).resolve().parent
 
     if args.boundaries:
         bounds = [float(x) for x in args.boundaries.split(',')]
@@ -86,7 +87,7 @@ def main():
     for sp, entries in cfg.items():
         ref_cues = ref_by_sp.get(sp, [])
         for si, entry in enumerate(entries, 1):
-            loc = parse_srt(str(Path(entry['srt'])))
+            loc = parse_srt(str(base / entry['srt']))
             anchors = fuzzy_anchors(ref_cues, loc)
             for pi in range(len(bounds) - 1):
                 a, b = bounds[pi], bounds[pi + 1]
@@ -107,7 +108,7 @@ def main():
                     'speaker': sp,
                     'segment': si,
                     'region': pi + 1,
-                    'file': str(Path(entry['file']).resolve()),
+                    'file': str((base / entry['file']).resolve()),
                     'delta': delta,
                     'method': 'meeting-part',
                     'confidence': round(matched / len(inside), 3),
