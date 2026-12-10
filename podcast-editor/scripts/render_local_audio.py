@@ -19,14 +19,28 @@ from pathlib import Path
 import imageio_ffmpeg
 
 
-def tracks_at(ref_t, alignment, mix_file, edl_speaker=None, overlap_speakers=None):
+def tracks_at(ref_t, alignment, mix_file, edl_speaker=None, overlap_speakers=None, force_speakers=None):
     """返回该参考时间上需要混合的本地轨 [(speaker, file, delta)]。
 
-    默认只取当前说话人；只有 overlap_speakers 里的人在参考时间上真有话，
-    才把他们的轨也加进来混音。
+    force_speakers 优先：由去重 EDL 明确指定该子段要混哪些人。
+    否则默认只取当前说话人；overlap_speakers 为真重叠说话人。
     """
-    overlap_speakers = overlap_speakers or set()
     chosen = []
+    if force_speakers:
+        for sp in force_speakers:
+            cand = [s for s in alignment.get('segments', [])
+                    if s['speaker'] == sp and
+                    s.get('ref_start', -1e12) <= ref_t <= s.get('ref_end', 1e12)]
+            if not cand:
+                cand = [s for s in alignment.get('segments', []) if s['speaker'] == sp]
+            if cand:
+                best = min(cand, key=lambda s: min(abs(ref_t - s['ref_start']), abs(ref_t - s['ref_end'])))
+                key = (best['speaker'], best['file'])
+                if key not in [(x[0], x[1]) for x in chosen]:
+                    chosen.append((best['speaker'], best['file'], best.get('delta', 0)))
+        return chosen or [('混合音轨', mix_file, 0.0)]
+
+    overlap_speakers = overlap_speakers or set()
     for seg in alignment.get('segments', []):
         if seg['speaker'] != edl_speaker and seg['speaker'] not in overlap_speakers:
             continue
@@ -107,15 +121,18 @@ def main():
                    if c['sp'].strip('[]') != seg['speaker'] and
                    c['s'] < seg['out'] + args.post_roll and
                    c['e'] > seg['in'] - args.pre_roll}
-        tracks = tracks_at(ref_t, alignment, mix_file, seg['speaker'], overlap)
+        tracks = tracks_at(ref_t, alignment, mix_file, seg['speaker'], overlap,
+                           seg.get('speakers'))
         track_counter[len(tracks)] = track_counter.get(len(tracks), 0) + 1
         if len(tracks) > 1:
             mixed_segments += 1
 
         subs = []
         for j, (sp, src, delta) in enumerate(tracks):
-            tin = max(0.0, seg['in'] - delta - args.pre_roll)
-            tout = seg['out'] - delta + args.post_roll
+            head_ext = seg.get('extend_head', {}).get(sp, 0.0)
+            tail_ext = seg.get('extend_tail', {}).get(sp, 0.0)
+            tin = max(0.0, seg['in'] - delta - args.pre_roll - head_ext)
+            tout = seg['out'] - delta + args.post_roll + tail_ext
             s = tmp / f'seg_{i:04d}_tr{j:02d}.mp3'
             render_clip(ff, src, tin, tout, gain_volume(gains, sp, seg.get('part', 1)), args.fade, s)
             subs.append(s)
