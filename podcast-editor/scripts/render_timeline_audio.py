@@ -214,7 +214,8 @@ def main():
             cmd += ['-i', str(t)]
         cmd += ['-filter_complex',
                 f"{''.join(f'[{i}:a]' for i in range(len(tracks)))}"
-                f"amix=inputs={len(tracks)}:duration=longest:dropout_transition=0:normalize=0[out]",
+                f"amix=inputs={len(tracks)}:duration=longest:dropout_transition=0:normalize=0,"
+                f"alimiter=limit=0.95[out]",
                 '-map', '[out]', '-ac', '2', '-ar', '44100', '-b:a', '128k', str(out)]
         subprocess.run(cmd, check=True)
     print(f'wrote {out}: {len(segs)} segs, {len(tracks)} speaker tracks, '
