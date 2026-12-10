@@ -15,6 +15,7 @@ Input local_recordings.json:
 }
 """
 import argparse
+import difflib
 import json
 import re
 import statistics
@@ -38,7 +39,32 @@ def norm(t):
     return t
 
 
-def split_regions(anchors, shift_tol=6.0, min_anchors=3):
+def track_regions(anchors, tol=3.0, min_switch=8):
+    """按本地时间顺序跟踪 delta；只有连续 min_switch 个锚点支持新偏移才切换。"""
+    anchors = sorted(anchors, key=lambda x: x[0])
+    if len(anchors) < 3:
+        return [anchors]
+    cur_delta = statistics.median([a[2] for a in anchors[:min(20, len(anchors))]])
+    regions = [[]]
+    pending = []
+    for a in anchors:
+        if abs(a[2] - cur_delta) <= tol:
+            regions[-1].append(a)
+            pending = []
+            continue
+        pending.append(a)
+        if len(pending) >= min_switch:
+            new_delta = statistics.median([p[2] for p in pending[-min_switch:]])
+            if abs(new_delta - cur_delta) > tol:
+                regions.append(list(pending))
+                cur_delta = new_delta
+                pending = []
+    if pending:
+        regions[-1].extend(pending)
+    return [r for r in regions if r]
+
+
+def split_regions(anchors, shift_tol=6.0, min_anchors=6):
     """anchors: [(local_t, ref_t, delta, text)] sorted by local_t."""
     regions, cur = [], []
     for a in anchors:
@@ -73,7 +99,7 @@ def main():
     p.add_argument('--cues', required=True, help='合并后会议音频的 cues.json')
     p.add_argument('--config', required=True, help='local_recordings.json')
     p.add_argument('-o', '--output', default='alignment.json')
-    p.add_argument('--shift-tol', type=float, default=6.0,
+    p.add_argument('--shift-tol', type=float, default=3.0,
                    help='相邻锚点 delta 超过该秒数视为时间线跳变')
     args = p.parse_args()
 
@@ -100,30 +126,39 @@ def main():
             loc = parse_srt(str(srt))
             loc_tokens = [norm(c['t']) for c in loc]
 
+            # 模糊长句锚点：ASR 两段转写常有出入，不能只接受完全相同文本
             anchors = []
+            ref_idx = [(j, t) for j, t in enumerate(ref_tokens) if len(t) >= 8 and t not in FILLERS]
             for lj, t in enumerate(loc_tokens):
                 if len(t) < 8 or t in FILLERS:
                     continue
-                if t in ref_pos and len(ref_pos[t]) == 1:
-                    rj = ref_pos[t][0]
+                scores = sorted(((difflib.SequenceMatcher(None, t, rt).ratio(), rj)
+                                 for rj, rt in ref_idx), reverse=True)[:2]
+                if not scores or scores[0][0] < 0.72:
+                    continue
+                if len(scores) > 1 and scores[0][0] - scores[1][0] < 0.06:
+                    continue
+                rj = scores[0][1]
+                anchors.append((loc[lj]['s'], ref_list[rj][1]['s'],
+                                round(ref_list[rj][1]['s'] - loc[lj]['s'], 3), t))
+            if len(anchors) < 6:
+                for lj, t in enumerate(loc_tokens):
+                    if len(t) < 8 or t in FILLERS:
+                        continue
+                    scores = sorted(((difflib.SequenceMatcher(None, t, rt).ratio(), rj)
+                                     for rj, rt in ref_idx), reverse=True)[:2]
+                    if not scores or scores[0][0] < 0.62:
+                        continue
+                    if len(scores) > 1 and scores[0][0] - scores[1][0] < 0.06:
+                        continue
+                    rj = scores[0][1]
                     anchors.append((loc[lj]['s'], ref_list[rj][1]['s'],
                                     round(ref_list[rj][1]['s'] - loc[lj]['s'], 3), t))
-            # 锚点不足则放宽到重复长句
-            if len(anchors) < 6:
-                loc_pos = defaultdict(list)
-                for lj, t in enumerate(loc_tokens):
-                    if len(t) >= 8 and t not in FILLERS:
-                        loc_pos[t].append(lj)
-                for t in set(ref_pos) & set(loc_pos):
-                    for rj in ref_pos[t][:3]:
-                        for lj in loc_pos[t][:3]:
-                            anchors.append((loc[lj]['s'], ref_list[rj][1]['s'],
-                                            round(ref_list[rj][1]['s'] - loc[lj]['s'], 3), t))
             if len(anchors) < 3:
                 raise SystemExit(f'{sp} 段{si} 锚点不足，请检查转写或手填')
 
             anchors.sort(key=lambda x: x[0])
-            regions = split_regions(anchors, args.shift_tol)
+            regions = track_regions(anchors, args.shift_tol)
             file_end = max(c['e'] for c in loc) + 3.0
             for ri, region in enumerate(regions, 1):
                 ds = [x[2] for x in region]

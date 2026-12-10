@@ -19,10 +19,17 @@ from pathlib import Path
 import imageio_ffmpeg
 
 
-def tracks_at(ref_t, alignment, mix_file, edl_speaker=None):
-    """返回该参考时间上所有可用的本地轨 [(speaker, file, delta)]。"""
+def tracks_at(ref_t, alignment, mix_file, edl_speaker=None, overlap_speakers=None):
+    """返回该参考时间上需要混合的本地轨 [(speaker, file, delta)]。
+
+    默认只取当前说话人；只有 overlap_speakers 里的人在参考时间上真有话，
+    才把他们的轨也加进来混音。
+    """
+    overlap_speakers = overlap_speakers or set()
     chosen = []
     for seg in alignment.get('segments', []):
+        if seg['speaker'] != edl_speaker and seg['speaker'] not in overlap_speakers:
+            continue
         if not (seg.get('ref_start', -1e12) <= ref_t <= seg.get('ref_end', 1e12)):
             continue
         key = (seg['speaker'], seg['file'])
@@ -72,6 +79,7 @@ def main():
     p.add_argument('--post-roll', type=float, default=0.15)
     p.add_argument('--fade', type=float, default=0.03)
     p.add_argument('--gains', default=None)
+    p.add_argument('--cues', default=None, help='参考逐句 cues.json；用于判断真实重叠说话人')
     args = p.parse_args()
 
     ff = imageio_ffmpeg.get_ffmpeg_exe()
@@ -82,6 +90,8 @@ def main():
     if isinstance(segs, dict):
         segs = segs.get('segments', [])
     alignment = json.loads(Path(args.alignment).read_text(encoding='utf-8'))
+    cues_path = Path(args.cues) if args.cues else edl_path.parent / 'cues.json'
+    ref_cues = json.loads(cues_path.read_text(encoding='utf-8'))['cues'] if cues_path.exists() else []
     gains = {}
     if args.gains and Path(args.gains).exists():
         gains = json.loads(Path(args.gains).read_text(encoding='utf-8')).get('groups', {})
@@ -93,7 +103,11 @@ def main():
 
     for i, seg in enumerate(segs, 1):
         ref_t = (seg['in'] + seg['out']) / 2
-        tracks = tracks_at(ref_t, alignment, mix_file, seg['speaker'])
+        overlap = {c['sp'].strip('[]') for c in ref_cues
+                   if c['sp'].strip('[]') != seg['speaker'] and
+                   c['s'] < seg['out'] + args.post_roll and
+                   c['e'] > seg['in'] - args.pre_roll}
+        tracks = tracks_at(ref_t, alignment, mix_file, seg['speaker'], overlap)
         track_counter[len(tracks)] = track_counter.get(len(tracks), 0) + 1
         if len(tracks) > 1:
             mixed_segments += 1
