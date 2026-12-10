@@ -272,6 +272,9 @@ body.player-pulse #nowp{color:var(--tx)}
       <select id="fStar" onchange="renderLib()">
         <option value="0">全部星级</option><option value="3">仅 ★★★</option><option value="2">★★ 以上</option>
       </select>
+      <select id="fReview" onchange="renderLib()">
+        <option value="all">全部标注</option><option value="keep">仅高光</option><option value="delete">仅避雷</option><option value="none">未标注</option>
+      </select>
       <label style="font-size:13px;color:var(--tx2);display:flex;gap:6px;align-items:center;cursor:pointer">
         <input type="checkbox" id="fUnused" onchange="renderLib()" style="accent-color:var(--acc)">只看未使用</label>
     </div>
@@ -545,6 +548,8 @@ function card(k, inRun, idx){
           <span>${mmss(d)}${trimmed}</span>
           <span class="tag">${D.themes[b.theme]||b.theme}</span>
           <span>P${b.part} ${mmss(b.start - partStart(b.part))}</span>
+          ${b.must_keep ? '<span class="tag" style="color:var(--ok);border-color:color-mix(in srgb,var(--ok) 28%,var(--line))">高光</span>' : ''}
+          ${b.must_delete ? '<span class="tag" style="color:var(--bad);border-color:color-mix(in srgb,var(--bad) 28%,var(--line))">避雷</span>' : ''}
           ${!inRun && used ? '<span class="tag" style="color:var(--ok);border-color:color-mix(in srgb,var(--ok) 28%,var(--line))">已用</span>' : ''}
         </div>
         ${b.note ? `<div class="note">${b.note}</div>` : ''}
@@ -588,10 +593,14 @@ function renderLib(){
   const th = document.getElementById('fTheme').value;
   const st = +document.getElementById('fStar').value;
   const un = document.getElementById('fUnused').checked;
+  const rv = document.getElementById('fReview').value;
   const order = curOrder();
   const list = D.blocks.filter(b =>
       (th === 'all' || b.theme === th) && b.star >= st &&
       (!un || !order.includes(b.key)) &&
+      (rv === 'all' || (rv === 'keep' && b.must_keep > 0) ||
+       (rv === 'delete' && b.must_delete > 0) ||
+       (rv === 'none' && !b.must_keep && !b.must_delete)) &&
       (!q || b.title.toLowerCase().includes(q) || b.cues.some(c => c.t.toLowerCase().includes(q))));
   const by = {};
   list.forEach(b => (by[b.theme] = by[b.theme] || []).push(b));
