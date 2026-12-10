@@ -361,6 +361,8 @@ const freeDefault = () => ({order:[...CHRONO], cut:{}, acts:[
 
 let S = load() || (INITIAL_STATE ? JSON.parse(JSON.stringify(INITIAL_STATE)) : {view:'cert', free:null, off:{}});
 S.track = S.track || AUTO;
+if(S.track === MIX && Object.values(TRACKS).length &&
+   Object.values(TRACKS).every(t => t.method === 'local-native')) S.track = AUTO;
 S.sel = S.sel || null;
 S.deltas = S.deltas || {};
 S.jy = S.jy || {};
@@ -429,7 +431,9 @@ function curActs(){ return isFree() ? S.free.acts
 function curCut(k){ return isFree() ? (S.free.cut[k] || []) : (BK[k].skip || []); }
 
 const mmss = s => (s<0?'-':'') + Math.floor(Math.abs(s)/60) + ':' + String(Math.floor(Math.abs(s)%60)).padStart(2,'0');
-const hms  = s => { const h=Math.floor(s/3600), m=Math.floor(s%3600/60), x=(s%60).toFixed(1).padStart(4,'0');
+const hms  = s => { let ticks = Math.max(0, Math.round(s * 10));
+                    const h = Math.floor(ticks / 36000), m = Math.floor((ticks % 36000) / 600),
+                          x = ((ticks % 600) / 10).toFixed(1).padStart(4,'0');
                     return `${String(h).padStart(2,'0')}:${String(m).padStart(2,'0')}:${x}`; };
 const hmsCal = s => (s < 0 ? '-' : '') + hms(Math.abs(s));
 const partStart = p => (D.parts && D.parts[p] && D.parts[p].start) || 0;
@@ -980,9 +984,12 @@ function segs(k){
 function exportCue(){
   const order = curOrder(), acts = curActs();
   const names = Object.keys(TRACKS);
+  const planned = order.flatMap(k => segs(k));
+  const segSpan = planned.reduce((t,s) => t + (s.e - s.s), 0);
   let o = `# ${D.meta.podcast_name} · 剪辑清单\n# 方案：${viewName()}\n`;
-  o += `# 成片时长：${mmss(total())}　块数：${order.length}\n`;
-  o += `# 时间规则：参考时间 = 本地时间 + Δ；本地入点 = 参考入点 - Δ。多段录音时时间码为各段内相对时间。\n`;
+  o += `# 语音净时长：${mmss(total())}　段落跨度：${mmss(segSpan)}　块数：${order.length}\n`;
+  o += `# 时间规则：工作台按本地时间直接播放（Δ=0）；三轨混音对齐请使用 alignment_parts.json 中的真实 Δ。\n`;
+  o += `# 声轨模式：${S.track === MIX ? '混合音轨' : (S.track === AUTO ? '自动本地音轨' : S.track)}\n`;
   const trackDesc = n => {
     const t = TRACKS[n];
     const ps = Object.entries(t.parts || {});
@@ -991,7 +998,7 @@ function exportCue(){
   };
   o += `# 本地声轨：${names.length ? names.map(n => `${n}: ${trackDesc(n)}`).join('；') : '未提供，全部使用混合音轨'}\n`;
   o += `# 混合音轨：1=${D.audio[1]}　2=${D.audio[2] || ''}\n`;
-  o += `# 按下表顺序拼接；有本地录音的片段优先使用本地声轨，否则使用混合音轨。\n\n`;
+  o += `# 按下表顺序拼接；同一时间多位说话人同时出声时，用三轨按真实 Δ 对齐后混音。\n\n`;
   o += `序号\t声轨\t参考入点\t参考出点\t本地入点\t本地出点\t时长\t标题\n`;
   let n = 0, acc = 0, ai = 0, cnt = 0;
   order.forEach((k,i) => {
@@ -1008,7 +1015,7 @@ function exportCue(){
       o += `${n}\t${tr.local ? tr.label : '混合音轨'}\t${hms(refS)}\t${hms(refE)}\t${hmsCal(refS - tr.delta)}\t${hmsCal(refE - tr.delta)}\t${mmss(s.e-s.s)}\t${b.title}${j?' (续)':''}\n`;
     });
   });
-  o += `\n# 合计 ${n} 段　${mmss(acc)}\n`;
+  o += `\n# 合计 ${n} 段　段落跨度 ${mmss(acc)}\n`;
   show('剪辑清单', o, '制表符分隔，可直接粘进 Excel / Numbers。参考列对应腾讯会议混合音轨；本地列已按 Δ 校准。');
 }
 function exportScript(){
