@@ -92,14 +92,32 @@ def main():
         if not audio_path.is_absolute():
             audio_path = (base / audio_rel).resolve()
         cues = parse_srt(str(srt_path))
+        meta_path = Path(str(srt_path.with_suffix('')) + '_meta.json')
+        sources = []
+        if meta_path.exists():
+            sources = json.loads(meta_path.read_text(encoding='utf-8')).get('sources', [])
+        if len(sources) != len(cues):
+            sources = list(range(len(cues)))
         audio[str(part)] = audio_rel
         parts[str(part)] = {'start': 0, 'end': round(max(c['e'] for c in cues), 3), 'file': audio_rel}
         themes[sp] = sp
 
         norm_cues = [{'s': round(c['s'], 3), 'e': round(c['e'], 3),
-                      'sp': f'[{sp}]', 't': c['t']} for c in cues]
+                      'sp': f'[{sp}]', 't': c['t'], '_src': sources[i]}
+                     for i, c in enumerate(cues)]
         local_blocks = auto_split(norm_cues, {1: {'end': max(c['e'] for c in cues)}},
                                   args.gap, args.max_dur, speaker_change_split=False)
+        # 同一个原始转写句被静音切成多段时，重新并回同一张块卡，避免前后不完整
+        merged_blocks = []
+        for b in local_blocks:
+            if merged_blocks and merged_blocks[-1]['cues'][-1].get('_src') == b['cues'][0].get('_src'):
+                prev = merged_blocks[-1]
+                prev['cues'] += b['cues']
+                prev['end'] = b['end']
+                prev['dur'] = round(prev['end'] - prev['start'], 2)
+            else:
+                merged_blocks.append(b)
+        local_blocks = merged_blocks
         file_key = str(audio_path)
         blocks_by_file[file_key] = []
         for bi, b in enumerate(local_blocks, 1):

@@ -78,19 +78,23 @@ def main():
                 if e > s:
                     by_chunk[ch['cue_index']].append((round(s, 3), round(e, 3), txt))
 
-    out = []
+    out, sources = [], []
     for i, c in enumerate(cues):
         if i in by_chunk:
             for s, e, t in sorted(by_chunk[i]):
                 out.append((s, e, c.get('sp', 0), t))
+                sources.append(i)
         else:
             out.append((c['s'], c['e'], c.get('sp', 0), c['t']))
+            sources.append(i)
 
     lines = []
     for i, (s, e, sp, t) in enumerate(out, 1):
         sp = int(sp) if str(sp).isdigit() else 0
         lines += [str(i), f'{srt_time(s)} --> {srt_time(e)}', f'[{int(s//60)}:{s%60:.3f},{int(e//60)}:{e%60:.3f},{sp}]  {t}', '']
     Path(args.output).write_text('\n'.join(lines), encoding='utf-8')
+    Path(str(Path(args.output).with_suffix('')) + '_meta.json').write_text(
+        json.dumps({'sources': sources}, ensure_ascii=False), encoding='utf-8')
     print(f'{args.srt}: {len(cues)} -> {len(out)} cues')
 
 
