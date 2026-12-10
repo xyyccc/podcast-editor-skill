@@ -592,6 +592,7 @@ function card(k, inRun, idx){
           <span class="star">${'★'.repeat(b.star)}</span>
           <span>${mmss(d)}${trimmed}</span>
           <span class="tag">${D.themes[b.theme]||b.theme}</span>
+          ${b.group ? `<span class="tag">音频：${(b.audio_sources && b.audio_sources.length ? b.audio_sources : (b.speakers || [])).join(' / ')}</span><span class="tag">说话：${(b.speakers || []).join(' / ')}</span>` : ''}
           <span>P${b.part} ${mmss(b.start - partStart(b.part))}</span>
           ${b.must_keep ? '<span class="tag" style="color:var(--ok);border-color:color-mix(in srgb,var(--ok) 28%,var(--line))">高光</span>' : ''}
           ${b.must_delete ? '<span class="tag" style="color:var(--bad);border-color:color-mix(in srgb,var(--bad) 28%,var(--line))">避雷</span>' : ''}

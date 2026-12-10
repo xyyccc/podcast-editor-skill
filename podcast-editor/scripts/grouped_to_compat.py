@@ -5,6 +5,12 @@ import json
 from pathlib import Path
 
 
+def audio_label(file, sp):
+    name = Path(file).stem if file else sp
+    name = name.replace('-全段', '')
+    return name or sp
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('--data', required=True)
@@ -27,11 +33,13 @@ def main():
                          'file': c['file'], 'local_s': c['local_s'], 'local_e': c['local_e'],
                          'delta': c['delta'], 'part': c['part']})
         sps = sorted({c['sp'] for c in b['cues']})
+        audio_sources = sorted({audio_label(c['file'], c['sp']) for c in b['cues']})
         blocks.append({'key': b['id'], 'ref_start': b['ref_start'], 'part': 1,
                        'theme': sps[0] if sps else '混音', 'star': 3,
                        'start': 0.0, 'end': b['dur'], 'dur': b['dur'],
-                       'title': b['title'], 'note': '多人同段自然混音', 'skip': False,
-                       'group': True, 'cues': cues, 'speakers': sps})
+                       'title': b['title'], 'note': '', 'skip': False,
+                       'group': True, 'cues': cues, 'speakers': sps,
+                       'audio_sources': audio_sources})
 
     cut = {}
     for b in data['blocks']:
