@@ -250,9 +250,7 @@ body.player-pulse #nowp{color:var(--tx)}
   <div class="row">
     <h1><span id="podTitle">播客</span> · 重组台<small id="stat"></small></h1>
     <nav style="display:flex;gap:6px;align-items:center;margin-left:12px">
-      <button class="mini" onclick="exportScript()" title="查看/复制当前稿">稿</button>
       <button class="mini" onclick="resetFree()" title="重置为时间顺序">重置</button>
-      <button class="mini" onclick="exportDraft()" title="导出工作台草稿">导出草稿</button>
       <label class="mini" style="cursor:pointer" title="导入工作台草稿">导入草稿<input type="file" accept=".json,application/json" onchange="importDraft(this)" style="display:none"></label>
       <a href="./analysis.html" style="font-size:13px;color:var(--tx2);text-decoration:none;padding:4px 10px;border-radius:6px;border:1px solid var(--line);transition:all .2s" onmouseover="this.style.color='var(--acc)';this.style.borderColor='var(--acc)'" onmouseout="this.style.color='var(--tx2)';this.style.borderColor='var(--line)'">📊 录制分析</a>
     </nav>
