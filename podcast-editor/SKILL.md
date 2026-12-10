@@ -87,9 +87,12 @@ LLM 按用户给的大纲生成 `config.json` 的 presets：
 
 **双向定位**：每张卡片有「◎ 定位位置」。左侧点击滚动到右侧对应卡片（未加入节目单时提示）；右侧点击清空左侧筛选后滚动到素材库原卡片，并高亮 1.5 秒。
 
-**本地逐句工作台**：若需要左侧卡片完全来自个人本地音轨（而不是会议混音转写），先用 `build_local_cards.py` 从各本地 SRT 生成卡片，并把已有草稿 EDL 映射回本地卡片，再用 `build_html.py` 构建：
+**本地逐句工作台**：若需要左侧卡片完全来自个人本地音轨（而不是会议混音转写），先用 `split_local_srt.py` 按真实停顿/标点把本地长句细化（建议 `--max-dur 8 --min-dur 0.8`），再用 `build_local_cards.py` 从细化后的各本地 SRT 生成卡片，并把已有草稿 EDL 映射回本地卡片，最后用 `build_html.py` 构建：
 
 ```bash
+python split_local_srt.py audio.mp3 input.srt -o input-fine.srt \
+  --max-dur 8 --min-dur 0.8 --noise -38 --gap 0.12
+# local_recordings.json 中的 srt 改指向 *-fine.srt
 python build_local_cards.py --locals-config local_recordings.json \
   --edl edl.json --alignment alignment_parts.json --state draft.json \
   --review review_local.json \
