@@ -365,6 +365,7 @@ if(D.presets.length && S.view !== 'free' && !D.presets.some(p => p.id === S.view
 let LAST_TOTAL = null;
 let LAST_VIEW = null;
 let LAST_PLAY = null;
+let STOP_AT = null;
 function load(){ try{ return JSON.parse(localStorage.getItem(LS)); }catch(e){ return null; } }
 function save(){ localStorage.setItem(LS, JSON.stringify(S)); }
 function exportDraft(){
@@ -530,7 +531,7 @@ function card(k, inRun, idx){
     const [cls, nm] = spInfo(c.sp);
     return `<div class="ln${off.includes(i)?' off':''}${edit && inRun ? ' hasck':''}">
       ${edit && inRun ? `<input type="checkbox" ${off.includes(i)?'':'checked'} onchange="cut('${k}',${i})">` : ''}
-      <span class="ts" onclick="seek(${b.part},${c.s},'${k}','${c.sp}')">${mmss(c.s - partStart(b.part))}</span>
+      <span class="ts" onclick="seek(${b.part},${c.s},'${k}','${c.sp}',${(c.e-c.s).toFixed(3)})">${mmss(c.s - partStart(b.part))}</span>
       <span class="sp ${cls}">${nm}</span><span class="ltxt">${c.t}</span></div>`;
   }).join('');
 
@@ -549,7 +550,7 @@ function card(k, inRun, idx){
         ${b.note ? `<div class="note">${b.note}</div>` : ''}
       </div>
       <div class="cbtns">
-        <button class="ib" onclick="seek(${b.part},${b.start},'${k}','${blockSp(b)}')" title="试听">▶</button>
+        <button class="ib" onclick="seek(${b.part},${b.start},'${k}','${blockSp(b)}',${d.toFixed(3)})" title="试听整块">▶</button>
         ${inRun
           ? (edit ? `<button class="ib" onclick="move(${idx},-1)" title="上移">↑</button>
                      <button class="ib" onclick="move(${idx},1)" title="下移">↓</button>
@@ -836,7 +837,7 @@ function bindDrag(){
 }
 
 /* ── 试听 ── */
-function seek(part, t, blockKey, cueSp){
+function seek(part, t, blockKey, cueSp, dur){
   const au = document.getElementById('au');
   const tr = trackFor(cueSp || (BK[blockKey] ? blockSp(BK[blockKey]) : null), part);
   const src = tr.file;
@@ -844,11 +845,12 @@ function seek(part, t, blockKey, cueSp){
   const refT = Math.max(0, t - pstart);
   const localT = Math.max(0, refT - tr.delta);
   if(!au.src.endsWith(src)){ au.src = src; }
+  STOP_AT = dur > 0 ? localT + dur : null;
   au.currentTime = localT;
   au.play().catch(() => { document.getElementById('nowp').textContent =
     `找不到 ${src} — 请把本文件和音频放在同一目录`; });
   document.getElementById('nowp').textContent =
-    `▶ ${tr.label} ${hms(localT)} ← 参考 ${hms(refT)} · 校准 ${(-tr.delta >= 0 ? '+' : '')}${(-tr.delta).toFixed(1)}s`;
+    `▶ ${tr.label} ${hms(localT)} ← 参考 ${hms(refT)} · 单句 ${dur ? dur.toFixed(1)+'s' : '连续'} · 校准 ${(-tr.delta >= 0 ? '+' : '')}${(-tr.delta).toFixed(1)}s`;
   const key = blockKey || Array.from(document.querySelectorAll(`[data-k]`)).find(el => {
     const bk = BK[el.dataset.k];
     return bk && bk.part === part && bk.start <= t && bk.end >= t;
@@ -861,6 +863,13 @@ function seek(part, t, blockKey, cueSp){
   clearTimeout(seek._t);
   seek._t = setTimeout(() => document.body.classList.remove('player-pulse'), 900);
 }
+document.getElementById('au').addEventListener('timeupdate', () => {
+  const au = document.getElementById('au');
+  if(STOP_AT !== null && au.currentTime >= STOP_AT){
+    au.pause();
+    STOP_AT = null;
+  }
+});
 
 /* ── 导出 ── */
 function viewName(){ return isFree() ? '自由组合' : (curPre()?.name || '自由组合'); }

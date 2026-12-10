@@ -1,8 +1,10 @@
 #!/usr/bin/env python3
-"""用本地单轨渲染成片：逐段按文本对齐结果取源音频，前后多留一点并加淡入淡出。
+"""用本地单轨渲染成片：逐段按对齐结果取源音频，前后多留一点并加淡入淡出。
+
+若前后两段的预留区间在同一个本地文件里发生重叠，则合并成一整段取音，
+不再在重叠处做硬切/二次淡入淡出。
 
 EDL JSON 每段至少包含 speaker / in / out（参考时间，秒）；可选 part / title。
-alignment.json 来自 align_local_text.py 或 align_speaker_tracks.py。
 """
 import argparse
 import json
@@ -34,6 +36,11 @@ def pick_source(seg, alignment):
     return s['file'], s.get('delta', 0)
 
 
+def gain_volume(gains, seg):
+    g = gains.get(f"{seg.get('part', 1)}|{seg['speaker']}")
+    return 10 ** (g.get('gain_db', 0) / 20) if g else 1.0
+
+
 def main():
     p = argparse.ArgumentParser()
     p.add_argument('edl')
@@ -54,25 +61,40 @@ def main():
     if args.gains and Path(args.gains).exists():
         gains = json.loads(Path(args.gains).read_text(encoding='utf-8')).get('groups', {})
 
-    tmp = Path(tempfile.mkdtemp(prefix='podcast-render-'))
-    lines = []
+    # 先算出每段的源区间；同一文件里预留区间重叠的，合并成整段
+    items = []
     for i, seg in enumerate(segs, 1):
         src, delta = pick_source(seg, alignment)
         if not src:
             raise SystemExit(f'第 {i} 段找不到声轨')
         tin = max(0.0, seg['in'] - delta - args.pre_roll)
         tout = seg['out'] - delta + args.post_roll
-        dur = max(0.05, tout - tin)
-        volume = 1.0
-        g = gains.get(f"{seg.get('part', 1)}|{seg['speaker']}")
-        if g:
-            volume = 10 ** (g.get('gain_db', 0) / 20)
-        af = f"volume={volume:.4f}"
+        items.append({
+            'src': src, 'tin': tin, 'tout': tout,
+            'volume': gain_volume(gains, seg), 'count': 1,
+            'speaker': seg['speaker']
+        })
+
+    clips = []
+    for it in items:
+        if clips and clips[-1]['src'] == it['src'] and it['tin'] <= clips[-1]['tout'] + 0.001:
+            # 重叠：直接用这一整段本地录音，内部不再切
+            prev = clips[-1]
+            prev['tout'] = max(prev['tout'], it['tout'])
+            prev['count'] += 1
+        else:
+            clips.append(dict(it))
+
+    tmp = Path(tempfile.mkdtemp(prefix='podcast-render-'))
+    lines = []
+    for i, clip in enumerate(clips, 1):
+        dur = max(0.05, clip['tout'] - clip['tin'])
+        af = f"volume={clip['volume']:.4f}"
         if args.fade > 0:
             fd = min(args.fade, dur / 3)
             af += f",afade=t=in:st=0:d={fd:.3f},afade=t=out:st={dur-fd:.3f}:d={fd:.3f}"
-        dst = tmp / f'seg_{i:04d}.mp3'
-        subprocess.run([ff, '-v', 'error', '-y', '-ss', f'{tin:.3f}', '-i', src,
+        dst = tmp / f'clip_{i:04d}.mp3'
+        subprocess.run([ff, '-v', 'error', '-y', '-ss', f"{clip['tin']:.3f}", '-i', clip['src'],
                         '-t', f'{dur:.3f}', '-af', af, '-vn', '-ac', '2',
                         '-ar', '44100', '-b:a', '128k', str(dst)], check=True)
         lines.append(f"file '{dst}'")
@@ -81,7 +103,8 @@ def main():
     lf.write_text('\n'.join(lines) + '\n', encoding='utf-8')
     subprocess.run([ff, '-v', 'error', '-y', '-f', 'concat', '-safe', '0', '-i', str(lf),
                     '-c', 'copy', args.output], check=True)
-    print(f'wrote {args.output} ({len(segs)} segments, temp={tmp})')
+    merged = sum(c['count'] - 1 for c in clips)
+    print(f'wrote {args.output} ({len(segs)} segs -> {len(clips)} clips, merged={merged}, temp={tmp})')
 
 
 if __name__ == '__main__':

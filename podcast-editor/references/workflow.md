@@ -94,6 +94,8 @@ python build_html.py blocks.json -c config.json -a alignment.json -o ./
 
 `--state draft.json` 可内嵌草稿，便于分享。模板支持导出/导入草稿 JSON。
 
+试听走精确区间：点 cue 时间码播放 `[s,e]`，点 ▶ 播放块 `[start,end]`，到尾自动暂停；工作台不做 pre/post roll。
+
 用户定稿后从重组台导出 TSV。TSV 每行含：参考入/出点、本地入/出点、所用声轨、标题。
 
 ## 阶段 6：本地多轨文本对齐
@@ -154,6 +156,8 @@ local_out = ref_out - delta + post_roll
 ```
 
 首尾 `afade`，避免直接硬切产生爆音。若某句没有本地轨，回落到同一人的其它段或会议混音。
+
+同一本地文件里若相邻段的预留区间重叠，渲染器会合并为一个 clip（取 `min(local_in)` 到 `max(local_out)`），内部不再切分、不再加淡入淡出——相当于直接用这一整段本地录音。
 
 ## 依赖
 
