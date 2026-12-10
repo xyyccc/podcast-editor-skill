@@ -1,0 +1,122 @@
+#!/usr/bin/env python3
+"""生成剪映多轨精剪草稿：每人/每段本地音频一条独立轨道。
+
+输入：
+- edl_singlemix.json：最终勾选句聚类后的 EDL
+- alignment_parts.json：三人五段录音的真实 Δ
+- gains_loudnorm.json：五个本地文件的响度增益
+
+输出：
+- DraftFolder 标准草稿目录，含 draft_content.json / draft_meta_info.json
+- 工程内复制的 5 条本地音频
+"""
+import argparse
+import json
+import math
+import shutil
+from pathlib import Path
+
+import pyJianYingDraft as draft
+
+
+def part_for_file(name):
+    if name.startswith('YY-1'):
+        return 3
+    if name.startswith('YY-2'):
+        return 4
+    if name.startswith('YY-3'):
+        return 5
+    if name.startswith('晓晓'):
+        return 1
+    if name.startswith('新元'):
+        return 2
+    return 1
+
+
+def track_name(sp, file):
+    return sp if sp != 'YY' else Path(file).stem
+
+
+def pick_alignment(alignment, sp, ref_t):
+    cands = [s for s in alignment.get('segments', []) if s['speaker'] == sp]
+    for s in cands:
+        if s['ref_start'] - 0.02 <= ref_t <= s['ref_end'] + 0.02:
+            return s
+    if not cands:
+        return None
+    return min(cands, key=lambda s: min(abs(ref_t - s['ref_start']), abs(ref_t - s['ref_end'])))
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument('--edl', required=True)
+    p.add_argument('--alignment', required=True)
+    p.add_argument('--gains', required=True)
+    p.add_argument('--draft-library', required=True)
+    p.add_argument('--name', default='野话第二期-五轨精剪')
+    args = p.parse_args()
+
+    edl = json.loads(Path(args.edl).read_text(encoding='utf-8'))['segments']
+    alignment = json.loads(Path(args.alignment).read_text(encoding='utf-8'))
+    gains = json.loads(Path(args.gains).read_text(encoding='utf-8'))
+    library = Path(args.draft_library).resolve()
+    library.mkdir(parents=True, exist_ok=True)
+    draft_dir = library / args.name
+    if draft_dir.exists():
+        shutil.rmtree(draft_dir)
+
+    folder = draft.DraftFolder(str(library))
+    script = folder.create_draft(args.name, 1920, 1080, 30, maintrack_adsorb=True, allow_replace=True)
+
+    track_refs = {}
+    for sp, name in [('晓晓', '晓晓'), ('新元', '新元'), ('YY', 'YY-1'), ('YY', 'YY-2'), ('YY', 'YY-3')]:
+        key = name
+        if key not in track_refs:
+            track_refs[key] = script.append_track(draft.TrackSpec(draft.TrackType.audio, name=name))
+
+    copied = {}
+    materials = {}
+    cursor = 0.0
+    stats = {'segments': 0, 'clips': 0, 'tracks': list(track_refs)}
+
+    for i, seg in enumerate(edl, 1):
+        a, b = seg['in'], seg['out']
+        pre = seg.get('pre_roll', 0.04)
+        post = seg.get('post_roll', 0.12)
+        dur = max(0.05, b - a + pre + post)
+        for sp in seg.get('speakers', [seg['speaker']]):
+            al = pick_alignment(alignment, sp, (a + b) / 2)
+            if not al:
+                continue
+            src = Path(al['file']).resolve()
+            if not src.exists():
+                raise FileNotFoundError(src)
+            part = part_for_file(src.name)
+            tname = track_name(sp, src.name)
+            if tname not in materials:
+                materials[tname] = draft.AudioMaterial(str(src), material_name=tname)
+            delta = al.get('delta', 0)
+            gain_db = gains.get(f'{part}|{sp}', {}).get('gain_db', 0)
+            volume = 10 ** (gain_db / 20)
+            source_start = max(0.0, a - delta - pre)
+            source = draft.Timerange(int(round(source_start * 1e6)), int(round(dur * 1e6)))
+            target = draft.Timerange(int(round(cursor * 1e6)), int(round(dur * 1e6)))
+            clip = draft.AudioSegment(materials[tname], target, source_timerange=source, volume=volume)
+            script.add_segment(clip, track_refs[tname])
+            stats['clips'] += 1
+        cursor += dur
+        stats['segments'] += 1
+
+    script.save()
+    (draft_dir / '工程说明.txt').write_text(
+        '野话第二期 · 五轨精剪草稿\n'
+        '轨道：晓晓 / 新元 / YY-1 / YY-2 / YY-3\n'
+        '每条轨上只放该人最终勾选的句子；同一时间的多轨片段自动对齐。\n'
+        '片段音量已按五条本地音轨响度分别设置。\n',
+        encoding='utf-8')
+    (draft_dir / '工程统计.json').write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding='utf-8')
+    print(f'draft={draft_dir} clips={stats["clips"]} duration={cursor:.3f}s')
+
+
+if __name__ == '__main__':
+    main()
