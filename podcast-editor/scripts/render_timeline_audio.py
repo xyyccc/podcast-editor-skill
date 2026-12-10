@@ -33,6 +33,53 @@ def find_region(sp, ref_t, alignment):
     return min(cands, key=dist)
 
 
+def find_region_for_file(file, ref_t, alignment):
+    cands = [s for s in alignment.get('segments', []) if s['file'] == file]
+    if not cands:
+        return None
+    covered = [s for s in cands if s.get('ref_start', -1e12) <= ref_t <= s.get('ref_end', 1e12)]
+    if covered:
+        return max(covered, key=lambda x: x.get('confidence', 0))
+    # 全轨模式不能用最近段硬套：早期/晚期不属于该文件时直接跳过
+    return None
+
+
+def build_runs_all(segs, alignment, mix_file, join_gap):
+    """不依赖 ASR 说话人：每个片段都从所有本地文件取对应时间，拼成多条连续轨。"""
+    by_file = defaultdict(list)
+    files = []
+    for s in alignment.get('segments', []):
+        if s['file'] not in files:
+            files.append(s['file'])
+    if not files:
+        files = [mix_file]
+
+    render_t = 0.0
+    for seg in segs:
+        dur = seg['out'] - seg['in']
+        ref_t = (seg['in'] + seg['out']) / 2
+        for file in files:
+            region = find_region_for_file(file, ref_t, alignment)
+            if not region:
+                continue
+            delta = region.get('delta', 0)
+            run = {'src': file, 'render_in': render_t, 'render_out': render_t + dur,
+                   'local_in': seg['in'] - delta, 'local_out': seg['out'] - delta}
+            runs = by_file[file]
+            if runs:
+                prev = runs[-1]
+                contiguous = (run['render_in'] - prev['render_out'] <= join_gap and
+                              run['local_in'] >= prev['local_in'] - 0.05 and
+                              run['local_in'] <= prev['local_out'] + join_gap)
+                if contiguous:
+                    prev['render_out'] = run['render_out']
+                    prev['local_out'] = max(prev['local_out'], run['local_out'])
+                    continue
+            runs.append(run)
+        render_t += dur
+    return by_file, render_t
+
+
 def build_runs(segs, alignment, mix_file, join_gap):
     """按成片时间顺序，为每位说话人建立连续 run。"""
     by_sp = defaultdict(list)
@@ -124,6 +171,8 @@ def main():
     p.add_argument('--post-roll', type=float, default=0.15)
     p.add_argument('--fade', type=float, default=0.03)
     p.add_argument('--gains', default=None)
+    p.add_argument('--all-tracks', action='store_true',
+                   help='不依赖 ASR 说话人：每段都取所有本地文件对应时间并整体混音')
     args = p.parse_args()
 
     ff = imageio_ffmpeg.get_ffmpeg_exe()
@@ -138,7 +187,10 @@ def main():
         gains = json.loads(Path(args.gains).read_text(encoding='utf-8')).get('groups', {})
 
     join_gap = args.pre_roll + args.post_roll + 0.05
-    by_sp, total = build_runs(segs, alignment, mix_file, join_gap)
+    if args.all_tracks:
+        by_sp, total = build_runs_all(segs, alignment, mix_file, join_gap)
+    else:
+        by_sp, total = build_runs(segs, alignment, mix_file, join_gap)
     total += args.post_roll
 
     tmp = Path(tempfile.mkdtemp(prefix='podcast-timeline-'))
