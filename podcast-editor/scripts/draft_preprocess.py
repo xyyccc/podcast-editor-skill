@@ -5,14 +5,17 @@
 目的：避免工程里出现一堆 0.1~0.3 秒的小段，也避免小段之间的底噪/静音缝。
 
 合并条件（必须同时满足）：
-1. 在节目单中相邻（中间没有被其他音轨的勾选句隔开）
-2. 音轨相同：speaker + part 相同（YY-1/YY-2/YY-3 视为不同轨）
-3. 参考时间上的间隔 <= --gap（默认 0.1 秒；负值是重叠，也会合并）
+1. 音轨相同：speaker + part 相同（YY-1/YY-2/YY-3 视为不同轨）
+2. 与同一音轨上一条已选句的源时间间隔 <= --gap（默认 0.1 秒；负值是重叠，也会合并）
+3. 后一句的源起点不早于前一句（避免时间线倒序）
+
+注意：不要求节目单相邻。中间夹了其他人的句子也要合并；合并后的片段保留在第一次出现的位置，
+并以 min(in) → max(out) 连续取这一轨的真实音频，把中间那段带出来，而不是留静音空白。
 
 合并后：
-- in = 第一句 in
-- out = 最后一句 out
-- text = 所有句子按原顺序拼接
+- in = 最早一句 in
+- out = 最晚一句 out
+- text = 所有句子按节目单顺序拼接
 - 保留来源 key/idx，便于追溯
 """
 import argparse
@@ -40,13 +43,16 @@ def collect_selected(state, blocks, gap=0.1):
                         'title': c['t'], 'block_title': b['title']})
 
     cues = []
+    last_by_track = {}
     merged_pairs = 0
     for c in raw:
-        if cues:
-            p = cues[-1]
-            same_track = (p['sp'] == c['sp'] and p['part'] == c['part'])
+        track = (c['sp'], c['part'])
+        p = last_by_track.get(track)
+        if p:
+            same_track = True
+            forward = c['in'] >= p['in']
             near = (c['in'] - p['out']) <= gap
-            if same_track and near:
+            if same_track and forward and near:
                 p['out'] = max(p['out'], c['out'])
                 p['title'] = p['title'] + c['title']
                 p.setdefault('merged', []).append({'key': c['key'], 'idx': c['idx'],
@@ -54,7 +60,9 @@ def collect_selected(state, blocks, gap=0.1):
                                                     'title': c['title']})
                 merged_pairs += 1
                 continue
-        cues.append(dict(c))
+        c = dict(c)
+        cues.append(c)
+        last_by_track[track] = c
 
     stats = {'selected_cues': len(raw), 'after_merge': len(cues),
              'merged_pairs': merged_pairs, 'gap_threshold': gap}

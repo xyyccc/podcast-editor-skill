@@ -105,21 +105,23 @@ def main():
         cursor += dur
         stats['segments'] += 1
 
-    # EDL 层兜底：同一轨、同一源文件、前后都极近的片段拉通成一条
+    # EDL 层兜底：按音轨记住最近一条；同轨同源且间隔极近就连成一条，跨轨交错也能拉通
     merged_plans = []
+    last_by_track = {}
     for plan in plans:
-        if merged_plans:
-            prev = merged_plans[-1]
-            target_gap = plan['target_start'] - (prev['target_start'] + prev['target_dur'])
+        tkey = (plan['track'], str(plan['src']))
+        prev = last_by_track.get(tkey)
+        if prev:
             source_gap = plan['source_start'] - (prev['source_start'] + prev['source_dur'])
-            same_track = prev['track'] == plan['track'] and prev['src'] == plan['src']
-            if (same_track and target_gap <= max(args.merge_gap, 0)
-                    and -0.05 <= source_gap <= max(args.merge_gap, 0)):
-                prev['target_dur'] = plan['target_start'] + plan['target_dur'] - prev['target_start']
+            forward = plan['source_start'] >= prev['source_start']
+            if forward and source_gap <= max(args.merge_gap, 0):
+                prev['target_dur'] = max(prev['target_dur'],
+                                         plan['target_start'] + plan['target_dur'] - prev['target_start'])
                 prev['source_dur'] = plan['source_start'] + plan['source_dur'] - prev['source_start']
                 stats['merged_clips'] += 1
                 continue
         merged_plans.append(plan)
+        last_by_track[tkey] = plan
 
     materials = {}
     for plan in merged_plans:
