@@ -34,6 +34,14 @@ def main():
         rel = f.relative_to(base).as_posix() if base in f.parents else f.name
         file_deltas.setdefault(rel, seg.get('delta', 0))
 
+    # build_local_cards 的 part 是跨说话人的全局序号：晓晓1 / 新元2 / YY1=3 / YY2=4 / YY3=5
+    part_file = {}
+    part_no = 1
+    for sp, items in cfg.items():
+        for item in items:
+            part_file[part_no] = item['file']
+            part_no += 1
+
     selected, all_items = [], []
     for k in state.get('free', {}).get('order', []):
         b = bmap.get(k)
@@ -47,10 +55,8 @@ def main():
             item = {'key': k, 'idx': i, 'sp': b['theme'], 'part': b['part'],
                     'in': c['s'] + delta, 'out': c['e'] + delta,
                     'local_s': c['s'], 'local_e': c['e'], 't': c['t'],
-                    'file': cfg.get(b['theme'], [{}])[0].get('file', ''),
+                    'file': part_file.get(b['part'], cfg.get(b['theme'], [{}])[0].get('file', '')),
                     'delta': delta, 'selected': i not in off}
-            if b['part'] > 1 and b['theme'] in cfg and len(cfg[b['theme']]) >= b['part']:
-                item['file'] = cfg[b['theme']][b['part'] - 1]['file']
             all_items.append(item)
             if item['selected']:
                 selected.append(item)

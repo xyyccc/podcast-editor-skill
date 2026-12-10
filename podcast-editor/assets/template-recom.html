@@ -989,7 +989,8 @@ function playGroup(k){
   });
   LAST_PLAY = k;
   setPlayingCard(k);
-  document.getElementById('nowp').textContent = `▶ ${b.title.slice(0,40)} · ${cues.length}句 ${hms(last-first+maxTail)} · 块内余量按间隔一半，块尾保留整段间隔`;
+  const usedFiles = [...new Set(cues.map(x=>x.c.file.split('/').pop()))].join(' / ');
+  document.getElementById('nowp').textContent = `▶ ${b.title.slice(0,40)} · ${cues.length}句 ${hms(last-first+maxTail)} · 音轨：${usedFiles}`;
   document.body.classList.remove('player-pulse');
   void document.body.offsetWidth;
   document.body.classList.add('player-pulse');
