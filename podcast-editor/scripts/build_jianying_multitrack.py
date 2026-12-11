@@ -53,12 +53,17 @@ def main():
     p.add_argument('--alignment', required=True)
     p.add_argument('--gains', required=True)
     p.add_argument('--draft-library', required=True)
+    p.add_argument('--media-base', default=None,
+                   help='EDL 中相对音频路径的根目录；默认取 EDL 所在目录')
     p.add_argument('--name', default='野话第二期-五轨精剪')
     p.add_argument('--merge-gap', type=float, default=0.1,
                    help='同一音轨相邻片段间隔≤该秒数时合并，默认0.1；从 EDL 层兜底')
     args = p.parse_args()
 
-    edl = json.loads(Path(args.edl).read_text(encoding='utf-8'))['segments']
+    edl_doc = json.loads(Path(args.edl).read_text(encoding='utf-8'))
+    edl = edl_doc['segments']
+    final_clips = edl_doc.get('clips')
+    media_base = Path(args.media_base).resolve() if args.media_base else Path(args.edl).resolve().parent
     alignment = json.loads(Path(args.alignment).read_text(encoding='utf-8'))
     gains = json.loads(Path(args.gains).read_text(encoding='utf-8'))
     library = Path(args.draft_library).resolve()
@@ -80,7 +85,30 @@ def main():
     plans = []
     stats = {'segments': 0, 'clips': 0, 'merged_clips': 0, 'tracks': list(track_refs)}
 
-    for i, seg in enumerate(edl, 1):
+    if final_clips:
+        # 来自 block_timeline_edl.py：每轨片段已带 file/local_in/local_out/target_in/out
+        for c in final_clips:
+            src = Path(c['file'])
+            if not src.is_absolute():
+                src = media_base / src
+            src = src.resolve()
+            if not src.exists():
+                raise FileNotFoundError(src)
+            part = part_for_file(src.name)
+            sp = c['sp']
+            tname = track_name(sp, src.name)
+            gain_db = gains.get(f'{part}|{sp}', {}).get('gain_db', 0)
+            target_start = float(c['target_in'])
+            target_dur = max(0.01, float(c['target_out']) - target_start)
+            source_start = max(0.0, float(c['local_in']))
+            source_dur = max(0.01, float(c['local_out']) - source_start)
+            plans.append({'track': tname, 'src': src, 'sp': sp, 'part': part,
+                          'source_start': source_start, 'source_dur': source_dur,
+                          'target_start': target_start, 'target_dur': target_dur,
+                          'gain_db': gain_db, 'volume': 10 ** (gain_db / 20)})
+        stats['segments'] = len(edl)
+    else:
+      for i, seg in enumerate(edl, 1):
         a, b = seg['in'], seg['out']
         pre = seg.get('pre_roll', 0.04)
         post = seg.get('post_roll', 0.12)
@@ -105,25 +133,28 @@ def main():
         cursor += dur
         stats['segments'] += 1
 
-    # EDL 层兜底：只合并节目单/EDL 相邻的片段；要求同轨同源，且源时间和剪辑时间都极近
-    merged_plans = []
-    for plan in plans:
-        prev = merged_plans[-1] if merged_plans else None
-        if prev:
-            same_track = prev['track'] == plan['track'] and prev['src'] == plan['src']
-            source_gap = abs(plan['source_start'] - (prev['source_start'] + prev['source_dur']))
-            target_gap = abs(plan['target_start'] - (prev['target_start'] + prev['target_dur']))
-            source_forward = plan['source_start'] >= prev['source_start']
-            target_forward = plan['target_start'] >= prev['target_start']
-            containable = source_forward and target_forward
-            if same_track and containable and source_gap <= max(args.merge_gap, 0) and target_gap <= max(args.merge_gap, 0):
-                prev['target_dur'] = max(prev['target_dur'],
-                                         plan['target_start'] + plan['target_dur'] - prev['target_start'])
-                prev['source_dur'] = max(prev['source_dur'],
-                                         plan['source_start'] + plan['source_dur'] - prev['source_start'])
-                stats['merged_clips'] += 1
-                continue
-        merged_plans.append(plan)
+    # EDL 层兜底：旧版 EDL 才需要；block_timeline_edl 的 clips 已经完成合并，不再二次合并
+    if final_clips:
+        merged_plans = plans
+    else:
+        merged_plans = []
+        for plan in plans:
+            prev = merged_plans[-1] if merged_plans else None
+            if prev:
+                same_track = prev['track'] == plan['track'] and prev['src'] == plan['src']
+                source_gap = abs(plan['source_start'] - (prev['source_start'] + prev['source_dur']))
+                target_gap = abs(plan['target_start'] - (prev['target_start'] + prev['target_dur']))
+                source_forward = plan['source_start'] >= prev['source_start']
+                target_forward = plan['target_start'] >= prev['target_start']
+                containable = source_forward and target_forward
+                if same_track and containable and source_gap <= max(args.merge_gap, 0) and target_gap <= max(args.merge_gap, 0):
+                    prev['target_dur'] = max(prev['target_dur'],
+                                             plan['target_start'] + plan['target_dur'] - prev['target_start'])
+                    prev['source_dur'] = max(prev['source_dur'],
+                                             plan['source_start'] + plan['source_dur'] - prev['source_start'])
+                    stats['merged_clips'] += 1
+                    continue
+            merged_plans.append(plan)
 
     materials = {}
     for plan in merged_plans:

@@ -154,9 +154,27 @@ python render_local_audio.py 剪辑清单.json \
 
 可选 `--gains loudness_gains.json` 统一各段音量。
 
-**拿到工作台草稿后的预处理（必做）**：同一音轨上相邻、且源时间/同轨剪辑时间都极近的句子要先合并，像"加长这条音频片段"一样处理，避免剪映工程里出现一小节一小节的片段和片段缝里的底噪。默认阈值 0.1 秒。必须同时满足：① 只看该 speaker+part 的已选句序列，同轨相邻即可，中间夹了别人不影响；② speaker+part 相同（YY-1/YY-2/YY-3 视为不同轨）；③ 原录音中间隔 |c.in - p.out| ≤ 阈值；④ 同轨剪辑时间线上 |c.track_edit_in - p.track_edit_out| ≤ 阈值；⑤ 源时间和同轨剪辑时间都不倒退。合并后 in/out 取 min→max，中间直接取该轨真实音频；不切断、不留空白。
+**拿到工作台草稿后的预处理（必做）**：同一音轨上相邻、且源时间/同轨剪辑时间都极近的句子要先合并，像"加长这条音频片段"一样处理，避免剪映工程里出现一小节一小节的片段和片段缝里的底噪。默认阈值 0.1 秒。必须同时满足：① 只看该 speaker+part 的已选句序列，同轨相邻即可，中间夹了别人不影响；② speaker+part 相同（YY-1/YY-2/YY-3 视为不同轨）；③ 原录音中间隔 |c.in - p.out| ≤ 阈值；④ 成片时间线绝对位置 |c.target_in - p.target_out| ≤ 阈值；⑤ 源位置和成片绝对位置都不倒退。合并后 in/out 取 min→max，中间直接取该轨真实音频；不切断、不留空白。
 
 **是否有别人的声音是独立判断，不影响同轨合并**：如果拉长后的这一段源时间里本身有别人说话，EDL 重叠聚类会把别人的句子放进同一剪辑段；剪映工程里每条轨按源时间对齐，重叠处自然混音。
+
+**重组台排好大 block 顺序后的标准交付链路**（优先于旧 state_to_mix_edl）：
+
+```bash
+# 1. block 时间线 EDL：直接使用每句 cue 的 file/local_s/local_e，先同人合并，再多人按 block 对齐
+python block_timeline_edl.py 重组台草稿.json \
+  --data blocks_grouped_clean_compat.json \
+  --output edl_blocks.json --report alignment_report.json \
+  --gap 0.1 --overlap-tol 0.05
+
+# 2. 剪映五轨草稿：优先读取 EDL 的 clips，按 target_in/out 放置，按 local_in/out 取本地音频
+python build_jianying_multitrack.py --edl edl_blocks.json \
+  --alignment alignment_parts.json --gains gains_loudnorm.json \
+  --draft-library "JianyingPro Drafts" --name "剪映第二期" \
+  --media-base "野话/第二期" --merge-gap 0.1
+```
+
+`alignment_report.json` 的 `max_alignment_error` 必须接近 0；如果多人同段的 ref 偏移和 target 偏移不一致，说明 block 对齐有问题，不能直接导出工程。
 
 ```bash
 python draft_preprocess.py 草稿.json --blocks blocks.json --gap 0.1 \
@@ -191,6 +209,7 @@ python build_jianying_multitrack.py --edl edl.json \
 │   ├── align_speaker_tracks.py    # 音频长句模板对齐（备选）
 │   ├── align_audio.py             # 整轨互相关对齐（备选）
 │   ├── draft_preprocess.py        # 同轨近邻句合并预处理
+│   ├── block_timeline_edl.py      # 重组 block 时间线 → 多轨对齐 EDL
 │   ├── state_to_edl.py            # 草稿 → EDL（内置同轨近邻合并）
 │   ├── state_to_mix_edl.py        # 草稿 → 重叠混音EDL（内置同轨近邻合并）
 │   ├── build_jianying_multitrack.py # EDL → 剪映五轨草稿（EDL层兜底合并）
