@@ -83,7 +83,8 @@ def main():
 
     cursor = 0.0
     plans = []
-    stats = {'segments': 0, 'clips': 0, 'merged_clips': 0, 'tracks': list(track_refs)}
+    stats = {'segments': 0, 'clips': 0, 'merged_clips': 0,
+             'clamped_clips': 0, 'tracks': list(track_refs)}
 
     if final_clips:
         # 来自 block_timeline_edl.py：每轨片段已带 file/local_in/local_out/target_in/out
@@ -107,6 +108,7 @@ def main():
                           'target_start': target_start, 'target_dur': target_dur,
                           'gain_db': gain_db, 'volume': 10 ** (gain_db / 20)})
         stats['segments'] = len(edl)
+        cursor = max([float(c['target_out']) for c in final_clips], default=0.0)
     else:
       for i, seg in enumerate(edl, 1):
         a, b = seg['in'], seg['out']
@@ -161,20 +163,42 @@ def main():
         tname = plan['track']
         if tname not in materials:
             materials[tname] = draft.AudioMaterial(str(plan['src']), material_name=tname)
-        source = draft.Timerange(int(round(plan['source_start'] * 1e6)),
-                                 int(round(plan['source_dur'] * 1e6)))
+        material = materials[tname]
+        material_seconds = material.duration / 1e6
+        source_start = plan['source_start']
+        source_dur = plan['source_dur']
+        target_dur = plan['target_dur']
+        if source_start >= material_seconds - 0.01:
+            source_start = max(0.0, material_seconds - 0.01)
+            source_dur = 0.01
+            target_dur = 0.01
+            stats['clamped_clips'] += 1
+        elif source_start + source_dur > material_seconds:
+            cut = source_start + source_dur - material_seconds
+            source_dur = max(0.01, source_dur - cut)
+            target_dur = max(0.01, target_dur - cut)
+            stats['clamped_clips'] += 1
+        source = draft.Timerange(int(round(source_start * 1e6)),
+                                 int(round(source_dur * 1e6)))
         target = draft.Timerange(int(round(plan['target_start'] * 1e6)),
-                                 int(round(plan['target_dur'] * 1e6)))
+                                 int(round(target_dur * 1e6)))
         clip = draft.AudioSegment(materials[tname], target, source_timerange=source,
                                   volume=plan['volume'])
         script.add_segment(clip, track_refs[tname])
         stats['clips'] += 1
 
     script.save()
+    meta_path = draft_dir / 'draft_meta_info.json'
+    if meta_path.exists():
+        meta = json.loads(meta_path.read_text(encoding='utf-8'))
+        meta['draft_name'] = args.name
+        meta['draft_fold_path'] = ''
+        meta['draft_root_path'] = ''
+        meta_path.write_text(json.dumps(meta, ensure_ascii=False, indent=2), encoding='utf-8')
     (draft_dir / '工程说明.txt').write_text(
-        '野话第二期 · 五轨精剪草稿\n'
+        f'{args.name} · 五轨精剪草稿\n'
         '轨道：晓晓 / 新元 / YY-1 / YY-2 / YY-3\n'
-        '每条轨上只放该人最终勾选的句子；同一时间的多轨片段自动对齐。\n'
+        '每条轨上只放该人最终勾选的句子；同一时间的多轨片段按 block 时间线对齐。\n'
         '片段音量已按五条本地音轨响度分别设置。\n',
         encoding='utf-8')
     (draft_dir / '工程统计.json').write_text(json.dumps(stats, ensure_ascii=False, indent=2), encoding='utf-8')
