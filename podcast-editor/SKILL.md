@@ -87,19 +87,43 @@ LLM 按用户给的大纲生成 `config.json` 的 presets：
 
 **双向定位**：每张卡片有「◎ 定位位置」。左侧点击滚动到右侧对应卡片（未加入节目单时提示）；右侧点击清空左侧筛选后滚动到素材库原卡片，并高亮 1.5 秒。
 
-**本地逐句工作台**：若需要左侧卡片完全来自个人本地音轨（而不是会议混音转写），默认直接用原始本地 SRT 生成块级卡片；卡片展开后是块内逐句，可勾选删句。只有 ASR 长句本身过粗时才可选 `split_local_srt.py` 细化，但细化可能造成时间/文本错位，不建议先细分。构建流程：
+**本地逐句工作台**：若需要左侧卡片完全来自个人本地音轨（而不是会议混音转写），按用途分两套：
+
+1. **粗排/审稿**：直接用原始本地 SRT 生成块级卡片，保留原 ASR 句边界，快且稳。
+2. **精剪/最终成片**：必须在建工作台之前，按**波形真实静音**切句并重新转写。不要把 `split_local_srt.py` 事后硬切 SRT 当作精剪依据：它会把文字按比例塞进新时间窗，容易出现文字/时间错位、切不干净和尾音。
+
+精剪标准流程（每个本地音频都跑一遍）：
 
 ```bash
-python split_local_srt.py audio.mp3 input.srt -o input-fine.srt \
-  --max-dur 8 --min-dur 0.8 --noise -38 --gap 0.12
-# local_recordings.json 中的 srt 改指向 *-fine.srt
-python build_local_cards.py --locals-config local_recordings.json \
+# 1. 按波形静音段把长句切成音频小块，拼成带间隔的 tape，并记录映射
+python prepare_asr_tape.py locals/新元-全段.mp3 locals/新元-全段.srt \
+  --tape locals/新元-全段-asr-tape.m4a \
+  --manifest locals/新元-全段-asr-tape.manifest.json \
+  --max-dur 10 --min-dur 0.8 --pause 0.5
+
+# 2. 用 AudioTranscribe 转写 tape，得到 m:s 或 h:m:s 逐字稿
+
+# 3. 按 manifest 把 tape 时间映射回本地音频时间，生成精修 SRT
+python merge_asr_tape.py locals/新元-全段.srt \
+  locals/新元-全段-asr-tape.manifest.json \
+  tape_transcript.md -o locals/新元-全段-asr.srt
+
+# 4. local_recordings_asr.json 指向 *-asr.srt，再建本地卡片工作台
+python build_local_cards.py --locals-config local_recordings_asr.json \
   --edl edl.json --alignment alignment_parts.json --state draft.json \
-  --review review_local.json --gap 1.2 --ignore-ref-before 120 \
+  --review review_local.json --gap 1.2 --ignore-ref-before 0 \
   --output-dir . --podcast-name "野话本地逐句"
 python build_html.py blocks_local_cards.json -c config_local_cards.json \
   -a alignment_local_cards.json --state draft_local_cards.json -o ./
 ```
+
+切句原则：
+
+- 句子边界优先取波形里的真实静音中点；没有真实静音就不要硬切。
+- `--max-dur` 只作为兜底上限，不是目标句长；不要为了"细"牺牲音频完整。
+- `--min-dur` 防止切出过短碎片；短句直接保留原始 ASR 边界。
+- 同一原始 ASR cue 被切成多个 tape 块时，`merge_asr_tape.py` 会写 `*_asr_meta.json` 记录 `src`；`build_local_cards.py` 会把相邻同 `src` 片段合并回完整句，避免把一句切碎导致尾音/断句。
+- 精修 SRT 里的每句必须来自重新 ASR 的真实时间码；不要用静音检测时间直接替换文字时间。
 
 卡片时间就是对应本地文件内时间，delta=0；不要再用会议参考时间加工。本地 SRT 中每个人说的每一句都要生成一张卡片，时间重叠也照常出现在左侧；不要按说话人标签去重或过滤。
 
@@ -208,6 +232,9 @@ python build_jianying_multitrack.py --edl edl.json \
 │   ├── align_local_text.py        # 本地多段文本逐句对齐 → alignment.json
 │   ├── align_speaker_tracks.py    # 音频长句模板对齐（备选）
 │   ├── align_audio.py             # 整轨互相关对齐（备选）
+│   ├── prepare_asr_tape.py        # 波形静音切块 → ASR tape + 映射
+│   ├── merge_asr_tape.py          # tape 转写映射回本地时间
+│   ├── split_local_srt.py         # 仅用于粗看，不用于精剪
 │   ├── draft_preprocess.py        # 同轨近邻句合并预处理
 │   ├── block_timeline_edl.py      # 重组 block 时间线 → 多轨对齐 EDL
 │   ├── state_to_edl.py            # 草稿 → EDL（内置同轨近邻合并）
@@ -250,4 +277,5 @@ python build_jianying_multitrack.py --edl edl.json \
 - **审稿标注冲突**：必删优先，同时把冲突句列给用户确认
 - **本地段文本锚点不足**：该段 `confidence` 很低时，用一句明确的话人工听写 Δ，并改 `method=manual`
 - **拼接处有爆音**：增大 `--fade`（如 0.05s）或 `--pre-roll/--post-roll`
+- **片段切得太细、有尾音/断句**：不要事后硬切 SRT；回到音频层，用 `prepare_asr_tape.py` 按波形真实静音切块，重新 ASR 后映射回本地时间，再建工作台。没有真实静音的位置不要强行切成两句。
 - **工作台没声音**：内置预览面板通常只发 HTML；用系统浏览器打开本地文件或起 HTTP 服务
