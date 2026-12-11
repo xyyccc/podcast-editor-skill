@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""草稿预处理：把节目单相邻、且源时间/剪辑时间都极近的同轨单句合并成一条。
+"""草稿预处理：把同一人连续顺序中源位置/同轨剪辑位置都极近的单句合并成一条。
 
 这是给所有"工作台草稿 → EDL/剪映工程"链路共用的步骤。
 目的：避免工程里出现一堆 0.1~0.3 秒的小段，也避免小段之间的底噪/静音缝。
@@ -12,7 +12,7 @@
 合并条件（必须同时满足）：
 1. 同一音轨上相邻：只看该 speaker+part 的已选句序列，中间夹了别人不影响
 2. 音轨相同：speaker + part 相同（YY-1/YY-2/YY-3 视为不同轨）
-3. 源时间间隔 |c.in - p.out| <= --gap（默认 0.1 秒）
+3. 源时间间隔 |c.in - p.out| <= --gap（默认 0.45 秒）
 4. 同轨剪辑时间间隔 |c.track_edit_in - p.track_edit_out| <= --gap
 5. 能包含成一段：后句源起点与同轨剪辑起点都不倒退
 
@@ -25,7 +25,7 @@ import json
 from pathlib import Path
 
 
-def collect_selected(state, blocks, gap=0.1):
+def collect_selected(state, blocks, gap=0.45):
     """展开勾选句并做同轨近邻合并。返回 (cues, stats)。"""
     bmap = {b['key']: b for b in blocks.get('blocks', [])} if isinstance(blocks, dict) else {b['key']: b for b in blocks}
     raw = []
@@ -97,7 +97,7 @@ def main():
     p = argparse.ArgumentParser()
     p.add_argument('state')
     p.add_argument('--blocks', required=True)
-    p.add_argument('--gap', type=float, default=0.1)
+    p.add_argument('--gap', type=float, default=0.45)
     p.add_argument('--output', required=True)
     p.add_argument('--report')
     args = p.parse_args()

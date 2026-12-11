@@ -178,9 +178,21 @@ python render_local_audio.py 剪辑清单.json \
 
 可选 `--gains loudness_gains.json` 统一各段音量。
 
-**拿到工作台草稿后的预处理（必做）**：同一音轨上相邻、且源时间/同轨剪辑时间都极近的句子要先合并，像"加长这条音频片段"一样处理，避免剪映工程里出现一小节一小节的片段和片段缝里的底噪。默认阈值 0.1 秒。必须同时满足：① 只看该 speaker+part 的已选句序列，同轨相邻即可，中间夹了别人不影响；② speaker+part 相同（YY-1/YY-2/YY-3 视为不同轨）；③ 原录音中间隔 |c.in - p.out| ≤ 阈值；④ 成片时间线绝对位置 |c.target_in - p.target_out| ≤ 阈值；⑤ 源位置和成片绝对位置都不倒退。合并后 in/out 取 min→max，中间直接取该轨真实音频；不切断、不留空白。
+**拿到工作台草稿后的混音预处理（必做，顺序不能反）**：
 
-**是否有别人的声音是独立判断，不影响同轨合并**：如果拉长后的这一段源时间里本身有别人说话，EDL 重叠聚类会把别人的句子放进同一剪辑段；剪映工程里每条轨按源时间对齐，重叠处自然混音。
+1. **先处理每个人的单轨，确保个人说话自然连续。**  
+   只看该 speaker+file 的已选句序列（YY-1/YY-2/YY-3 视为不同轨），中间夹了别人不影响。若后一句与原录音中上一句的源间隔、以及这个人自己累计的剪辑间隔都 ≤ `--gap`（默认 **0.45 秒**，覆盖常见 0.4 秒自然停顿），就合并成一条，像"加长这条音频片段"：in/out 取 min→max，中间直接取该人本地真实音频，不切断、不留空白、不换轨。源位置和这个人自己的累计剪辑位置都不能倒退。
+
+2. **再处理多人混音，按 block 对齐。**  
+   个人自然连续处理完之后，才看草稿中同一个 block 里有没有其他人的声音。按 block 的相对位置和源时间把各人的片段放到同一成片时间；同一时刻有多个说话人时，各轨同时有声音，重叠处自然混音。不能为了对齐别人而把某个人的自然句重新切碎，也不能只在主轨"挖空"后塞别人声音。
+
+**不要做的事**：
+
+- 不要先切所有人、再试图靠事后对齐补救。
+- 不要把说话人的自然停顿切成短片段；没有波形真实静音时不要硬切。
+- 不要用成片绝对位置判断同人相邻：夹了别人的句子会误判为不相邻。
+- 不要把"是否有别人声音"当成同人合并条件；这两件事独立判断。
+- 不要覆盖用户人工微调过的工程；新方案必须另起工程目录。
 
 **重组台排好大 block 顺序后的标准交付链路**（优先于旧 state_to_mix_edl）：
 
@@ -189,25 +201,25 @@ python render_local_audio.py 剪辑清单.json \
 python block_timeline_edl.py 重组台草稿.json \
   --data blocks_grouped_clean_compat.json \
   --output edl_blocks.json --report alignment_report.json \
-  --gap 0.1 --overlap-tol 0.05
+  --gap 0.45 --overlap-tol 0.05
 
 # 2. 剪映五轨草稿：优先读取 EDL 的 clips，按 target_in/out 放置，按 local_in/out 取本地音频
 python build_jianying_multitrack.py --edl edl_blocks.json \
   --alignment alignment_parts.json --gains gains_loudnorm.json \
   --draft-library "JianyingPro Drafts" --name "剪映第二期" \
-  --media-base "野话/第二期" --merge-gap 0.1
+  --media-base "野话/第二期" --merge-gap 0.45
 ```
 
 `alignment_report.json` 的 `max_alignment_error` 必须接近 0；如果多人同段的 ref 偏移和 target 偏移不一致，说明 block 对齐有问题，不能直接导出工程。
 
 ```bash
-python draft_preprocess.py 草稿.json --blocks blocks.json --gap 0.1 \
+python draft_preprocess.py 草稿.json --blocks blocks.json --gap 0.45 \
   --output cues_preprocessed.json --report preprocess_report.json
 python state_to_mix_edl.py 草稿.json --blocks blocks.json \
-  --output edl.json --report edl_report.json --merge-gap 0.1
+  --output edl.json --report edl_report.json --merge-gap 0.45
 python build_jianying_multitrack.py --edl edl.json \
   --alignment alignment_parts.json --gains gains.json \
-  --draft-library "JianyingPro Drafts" --name "剪映第二期" --merge-gap 0.1
+  --draft-library "JianyingPro Drafts" --name "剪映第二期" --merge-gap 0.45
 ```
 
 `state_to_edl.py` / `state_to_mix_edl.py` 已内置这一步；`build_jianying_multitrack.py` 在 EDL 层再做一次兜底合并。

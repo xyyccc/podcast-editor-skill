@@ -31,8 +31,8 @@ def main():
     p.add_argument('--data', required=True)
     p.add_argument('--output', required=True)
     p.add_argument('--report', required=True)
-    p.add_argument('--gap', type=float, default=0.1,
-                   help='同人同轨源/剪辑位置接近阈值，默认0.1秒')
+    p.add_argument('--gap', type=float, default=0.45,
+                   help='同人同轨源位置/同轨累计剪辑位置接近阈值，默认0.45秒')
     p.add_argument('--overlap-tol', type=float, default=0.05,
                    help='多人同时声段聚类/对齐容差，默认0.05秒')
     args = p.parse_args()
@@ -85,10 +85,10 @@ def main():
         tkey = (c['sp'], c['file'], c['part'])
         p = last_by_track.get(tkey)
         source_gap = abs(c['local_in'] - p['local_out']) if p else None
-        # 用成片时间线的绝对位置判断，而不是同轨自身累计时长；
-        # 否则同人片段被拖到很远也会因为轨内累计连续而被误合并。
-        edit_gap = abs(c['target_in'] - p['target_out']) if p else None
-        forward = p and c['local_in'] >= p['local_in'] and c['target_in'] >= p['target_in']
+        # 同人合并按这个人自己的连续顺序判断；中间夹了别人不影响。
+        # 用同轨累计剪辑位置，不用成片绝对位置，避免被其他人的片段时长打断。
+        edit_gap = abs(c['track_edit_in'] - p['track_edit_out']) if p else None
+        forward = p and c['local_in'] >= p['local_in'] and c['track_edit_in'] >= p['track_edit_in']
         if (p and forward and source_gap <= args.gap and edit_gap <= args.gap):
             p['local_out'] = max(p['local_out'], c['local_out'])
             p['ref_out'] = max(p['ref_out'], c['ref_out'])
@@ -97,7 +97,7 @@ def main():
             p['track_edit_out'] = max(p['track_edit_out'], c['track_edit_out'])
             p['title'] += c['title']
             p['merged'].append({'block': c['block'], 'title': c['title'],
-                                'source_gap': round(source_gap, 3), 'target_gap': round(edit_gap, 3)})
+                                'source_gap': round(source_gap, 3), 'track_edit_gap': round(edit_gap, 3)})
             merged_pairs += 1
             continue
         c = dict(c)

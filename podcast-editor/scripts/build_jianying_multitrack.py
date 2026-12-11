@@ -56,8 +56,8 @@ def main():
     p.add_argument('--media-base', default=None,
                    help='EDL 中相对音频路径的根目录；默认取 EDL 所在目录')
     p.add_argument('--name', default='野话第二期-五轨精剪')
-    p.add_argument('--merge-gap', type=float, default=0.1,
-                   help='同一音轨相邻片段间隔≤该秒数时合并，默认0.1；从 EDL 层兜底')
+    p.add_argument('--merge-gap', type=float, default=0.45,
+                   help='同一音轨相邻片段间隔≤该秒数时合并，默认0.45；从 EDL 层兜底')
     args = p.parse_args()
 
     edl_doc = json.loads(Path(args.edl).read_text(encoding='utf-8'))

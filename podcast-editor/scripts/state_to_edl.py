@@ -19,8 +19,8 @@ def main():
     p.add_argument('state')
     p.add_argument('--blocks', required=True)
     p.add_argument('--output', required=True)
-    p.add_argument('--merge-gap', type=float, default=0.1,
-                   help='同音轨相邻句间隔≤该秒数时合并，默认0.1；设为负数可关闭')
+    p.add_argument('--merge-gap', type=float, default=0.45,
+                   help='同音轨相邻句间隔≤该秒数时合并，默认0.45；设为负数可关闭')
     args = p.parse_args()
 
     state = json.loads(Path(args.state).read_text(encoding='utf-8'))
