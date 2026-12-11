@@ -77,7 +77,9 @@ def main():
             track_cursor[tkey] = tc + max(0.0, local_out - local_in)
         cursor += last - first
 
-    # 2. 同人同轨合并：源位置和同轨剪辑位置都近，且都不倒退
+    # 2. 同人同轨合并：源位置和同轨剪辑位置都近，且都不倒退。
+    # block 保护按"合并链的最后一个 block"判断，所以 G1+G2+G3 这种链式合并可以成立。
+    order_index = {k: i for i, k in enumerate(state.get('free', {}).get('order', []))}
     clips = []
     last_by_track = {}
     merged_pairs = 0
@@ -89,7 +91,11 @@ def main():
         # 用同轨累计剪辑位置，不用成片绝对位置，避免被其他人的片段时长打断。
         edit_gap = abs(c['track_edit_in'] - p['track_edit_out']) if p else None
         forward = p and c['local_in'] >= p['local_in'] and c['track_edit_in'] >= p['track_edit_in']
-        if (p and forward and source_gap <= args.gap and edit_gap <= args.gap):
+        last_block = p['merged'][-1]['block'] if p and p.get('merged') else (p['block'] if p else None)
+        pi = order_index.get(last_block)
+        ci = order_index.get(c['block'])
+        block_adjacent = (pi is not None and ci is not None and ci - pi in (0, 1))
+        if (p and forward and block_adjacent and source_gap <= args.gap and edit_gap <= args.gap):
             p['local_out'] = max(p['local_out'], c['local_out'])
             p['ref_out'] = max(p['ref_out'], c['ref_out'])
             p['rel_out'] = max(p['rel_out'], c['rel_out'])
